@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="1280" height="340" role="img" aria-label="Nuvra Studio — Open-Source AI Workspace for Appwrite &amp; NVIDIA NIM">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0C0E11"/>
+      <stop offset="55%" stop-color="#111418"/>
+      <stop offset="100%" stop-color="#0B1311"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#059669" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowLeft" cx="12%" cy="18%" r="36%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="markGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="borderFade" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#27272A"/>
+      <stop offset="70%" stop-color="#27272A"/>
+      <stop offset="100%" stop-color="#065F46"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.028" stroke-width="1"/>
+    </pattern>
+    <clipPath id="cardClip">
+      <rect x="1" y="1" width="1278" height="338" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <!-- Base & ambient lighting -->
+    <rect width="1280" height="340" fill="url(#bg)"/>
+    <rect width="1280" height="340" fill="url(#grid)"/>
+    <rect width="1280" height="340" fill="url(#glow)"/>
+    <rect width="1280" height="340" fill="url(#glowLeft)"/>
+
+    <!-- Subtle decorative top accent rule -->
+    <rect x="64" y="0" width="120" height="2" fill="#10B981" fill-opacity="0.85"/>
+
+    <!-- Left Brand Column -->
+    <!-- Kicker badge -->
+    <rect x="64" y="56" width="268" height="28" rx="14" fill="#064E3B" fill-opacity="0.38" stroke="#059669" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="82" cy="70" r="3.5" fill="#34D399"/>
+    <text x="95" y="74.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.1" fill="#A7F3D0">OPEN-SOURCE AI WORKSPACE</text>
+
+    <!-- Monogram + Wordmark -->
+    <g transform="translate(64, 112)">
+      <rect width="58" height="58" rx="14" fill="url(#markGrad)"/>
+      <rect x="0.75" y="0.75" width="56.5" height="56.5" rx="13.25" fill="none" stroke="#6EE7B7" stroke-opacity="0.4" stroke-width="1"/>
+      <path d="M18 42V16h5.5l14.5 18.2V16H43v26h-5.3L23 23.5V42h-5z" fill="#F9FAFB"/>
+
+      <text x="78" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.6" fill="#F9FAFB">Nuvra Studio</text>
+    </g>
+
+    <!-- Tagline -->
+    <text x="64" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="400" fill="#A1A1AA">Zero-secret static agent workspace for Appwrite Functions &amp; NVIDIA NIM.</text>
+    <text x="64" y="237" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#71717A">Portable SKILL.md workflows, live sandboxed artifacts, and optional cPanel sync.</text>
+
+    <!-- Bottom Spec Strip -->
+    <line x1="64" y1="274" x2="740" y2="274" stroke="#27272A" stroke-width="1"/>
+    <text x="64" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#D4D4D8">67 Hermes Skills</text>
+    <text x="204" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#10B981">&#183;</text>
+    <text x="224" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#D4D4D8">5 Agent Modes</text>
+    <text x="342" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#10B981">&#183;</text>
+    <text x="362" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#D4D4D8">Live Artifacts</text>
+    <text x="488" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#10B981">&#183;</text>
+    <text x="508" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" fill="#D4D4D8">cPanel PHP Sync</text>
+
+    <!-- Right Architectural Topology Visual -->
+    <g transform="translate(838, 46)">
+      <!-- Vertical connectors -->
+      <line x1="186" y1="68" x2="186" y2="96" stroke="url(#lineGrad)" stroke-width="2"/>
+      <polygon points="181,93 186,101 191,93" fill="#10B981"/>
+      <line x1="186" y1="168" x2="186" y2="196" stroke="url(#lineGrad)" stroke-width="2"/>
+      <polygon points="181,193 186,201 191,193" fill="#10B981"/>
+
+      <!-- Node 1: Static Frontend -->
+      <rect x="0" y="0" width="372" height="68" rx="12" fill="#161A1F" fill-opacity="0.92" stroke="#27272A" stroke-width="1.2"/>
+      <rect x="16" y="18" width="32" height="32" rx="8" fill="#1F242B" stroke="#3F3F46" stroke-width="1"/>
+      <rect x="24" y="26" width="16" height="12" rx="2" fill="none" stroke="#E4E4E7" stroke-width="1.6"/>
+      <line x1="28" y1="42" x2="36" y2="42" stroke="#E4E4E7" stroke-width="1.6" stroke-linecap="round"/>
+      <text x="62" y="31" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#F4F4F5">Static Web Client</text>
+      <text x="62" y="49" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#71717A">React 19 · Vite 8 · Tailwind 4</text>
+      <rect x="282" y="23" width="74" height="22" rx="6" fill="#27272A"/>
+      <text x="319" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#A1A1AA">NO KEYS</text>
+
+      <!-- Node 2: Appwrite Function Proxy -->
+      <rect x="0" y="100" width="372" height="68" rx="12" fill="#0F1B17" fill-opacity="0.95" stroke="#059669" stroke-opacity="0.7" stroke-width="1.4"/>
+      <rect x="16" y="118" width="32" height="32" rx="8" fill="#064E3B" stroke="#10B981" stroke-opacity="0.5" stroke-width="1"/>
+      <path d="M32 126l8 4v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9v-6l8-4z" fill="none" stroke="#34D399" stroke-width="1.6" stroke-linejoin="round"/>
+      <text x="62" y="131" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#ECFDF5">Appwrite Function Proxy</text>
+      <text x="62" y="149" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#6EE7B7">CORS · NVIDIA_API_KEY · 0 deps</text>
+      <rect x="282" y="123" width="74" height="22" rx="6" fill="#065F46"/>
+      <text x="319" y="138" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#A7F3D0">TRUSTED</text>
+
+      <!-- Node 3: NVIDIA NIM -->
+      <rect x="0" y="200" width="372" height="58" rx="12" fill="#161A1F" fill-opacity="0.92" stroke="#27272A" stroke-width="1.2"/>
+      <rect x="16" y="213" width="32" height="32" rx="8" fill="#1F242B" stroke="#3F3F46" stroke-width="1"/>
+      <circle cx="32" cy="229" r="5" fill="none" stroke="#34D399" stroke-width="1.6"/>
+      <path d="M32 219v3M32 236v3M22 229h3M39 229h3" stroke="#34D399" stroke-width="1.5" stroke-linecap="round"/>
+      <text x="62" y="227" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#F4F4F5">NVIDIA NIM Inference</text>
+      <text x="62" y="244" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#71717A">Llama 3.3 · DeepSeek R1 · Qwen</text>
+    </g>
+  </g>
+
+  <!-- Outer subtle frame -->
+  <rect x="1" y="1" width="1278" height="338" rx="18" fill="none" stroke="url(#borderFade)" stroke-width="1.5"/>
+</svg>
