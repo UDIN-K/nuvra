@@ -24,9 +24,12 @@ const MAX_IMAGES_PER_REQUEST = 6;
 const MAX_IMAGE_DATA_URL_LENGTH = 6_000_000;
 
 const ALLOWED_ROLES = new Set(['system', 'user', 'assistant']);
+const ALLOWED_REASONING_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 const SAFE_IMAGE_DATA_URL_RE =
   /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 const SAFE_MODEL_RE = /^[^\s\x00-\x1f]{1,200}$/;
+const UNSUPPORTED_REASONING_PARAM_RE =
+  /chat_template_kwargs|reasoning_effort|extra[_ ]inputs|extra_forbidden|unrecognized|unknown field|additional properties|not permitted/i;
 
 function getHeader(headers, name) {
   if (!headers || typeof headers !== 'object') return '';
@@ -268,6 +271,32 @@ function sanitizeMessages(rawMessages) {
   return { ok: true, messages: sanitized };
 }
 
+function sanitizeReasoningOptions(payload) {
+  const extras = {};
+  if (
+    typeof payload?.reasoning_effort === 'string' &&
+    ALLOWED_REASONING_EFFORTS.has(payload.reasoning_effort.trim().toLowerCase())
+  ) {
+    extras.reasoning_effort = payload.reasoning_effort.trim().toLowerCase();
+  }
+
+  const rawKwargs = payload?.chat_template_kwargs;
+  if (rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs)) {
+    const cleanKwargs = {};
+    if (typeof rawKwargs.enable_thinking === 'boolean') {
+      cleanKwargs.enable_thinking = rawKwargs.enable_thinking;
+    }
+    if (typeof rawKwargs.thinking === 'boolean') {
+      cleanKwargs.thinking = rawKwargs.thinking;
+    }
+    if (Object.keys(cleanKwargs).length > 0) {
+      extras.chat_template_kwargs = cleanKwargs;
+    }
+  }
+
+  return { hasExtras: Object.keys(extras).length > 0, extras };
+}
+
 async function readUpstreamJsonSafe(response) {
   const rawText = await response.text();
   if (!rawText) return { data: null, rawText: '' };
@@ -368,6 +397,7 @@ export default async ({ req, res, log, error }) => {
         service: 'nuvra-appwrite-ai-proxy',
         supportsModels: true,
         supportsVision: true,
+        supportsReasoning: true,
         supportsStreaming: typeof res.sendStream === 'function',
       },
       200,
@@ -484,9 +514,16 @@ export default async ({ req, res, log, error }) => {
   const canStream =
     payload.stream === true && typeof res.sendStream === 'function';
   const chatTimeoutMs = resolveChatTimeoutMs();
-
-  try {
-    const upstreamRes = await fetch(`${upstream.baseUrl}/chat/completions`, {
+  const reasoningOptions = sanitizeReasoningOptions(payload);
+  const baseRequestBody = {
+    model: rawModel,
+    messages: validatedMessages.messages,
+    temperature,
+    max_tokens: maxTokens,
+    stream: canStream,
+  };
+  const sendUpstreamChat = (bodyObj) =>
+    fetch(`${upstream.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -495,30 +532,50 @@ export default async ({ req, res, log, error }) => {
           : 'application/json',
         ...authHeaders,
       },
-      body: JSON.stringify({
-        model: rawModel,
-        messages: validatedMessages.messages,
-        temperature,
-        max_tokens: maxTokens,
-        stream: canStream,
-      }),
+      body: JSON.stringify(bodyObj),
       signal: AbortSignal.timeout(chatTimeoutMs),
     });
 
+  try {
+    let upstreamRes = await sendUpstreamChat(
+      reasoningOptions.hasExtras
+        ? { ...baseRequestBody, ...reasoningOptions.extras }
+        : baseRequestBody
+    );
+
     if (!upstreamRes.ok) {
       const { data, rawText } = await readUpstreamJsonSafe(upstreamRes);
-      log(`Upstream AI returned HTTP ${upstreamRes.status}`);
-      return res.json(
-        {
-          error: extractUpstreamError(
-            data,
-            rawText,
-            `Upstream AI request failed (HTTP ${upstreamRes.status}).`
-          ),
-        },
-        upstreamRes.status,
-        corsHeaders
+      const errMsg = extractUpstreamError(
+        data,
+        rawText,
+        `Upstream AI request failed (HTTP ${upstreamRes.status}).`
       );
+      if (
+        reasoningOptions.hasExtras &&
+        (upstreamRes.status === 400 || upstreamRes.status === 422) &&
+        UNSUPPORTED_REASONING_PARAM_RE.test(errMsg)
+      ) {
+        log(`Upstream rejected optional reasoning params for ${rawModel}; retrying without them.`);
+        upstreamRes = await sendUpstreamChat(baseRequestBody);
+        if (!upstreamRes.ok) {
+          const retryParsed = await readUpstreamJsonSafe(upstreamRes);
+          log(`Upstream AI retry returned HTTP ${upstreamRes.status}`);
+          return res.json(
+            {
+              error: extractUpstreamError(
+                retryParsed.data,
+                retryParsed.rawText,
+                `Upstream AI request failed (HTTP ${upstreamRes.status}).`
+              ),
+            },
+            upstreamRes.status,
+            corsHeaders
+          );
+        }
+      } else {
+        log(`Upstream AI returned HTTP ${upstreamRes.status}`);
+        return res.json({ error: errMsg }, upstreamRes.status, corsHeaders);
+      }
     }
 
     const contentType = upstreamRes.headers.get('content-type') || '';

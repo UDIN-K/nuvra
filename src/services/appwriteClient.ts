@@ -8,6 +8,14 @@ import type {
   NvidiaModel,
   ResponseStyleId,
 } from '../types/chat';
+import {
+  buildReasoningPayloadExtras,
+  enrichModel,
+  isVisionModelId,
+  resolveModelCapabilities,
+  type RawModelMetadata,
+  type ResolvedModelCapabilities,
+} from '../utils/modelCapabilities';
 import { buildCombinedSystemPrompt } from '../utils/skillParser';
 
 export interface ConfigValidationResult {
@@ -67,21 +75,21 @@ export interface NvidiaChatPayload {
   temperature: number;
   max_tokens: number;
   stream: boolean;
+  reasoning_effort?: 'low' | 'medium' | 'high';
+  chat_template_kwargs?: {
+    enable_thinking?: boolean;
+    thinking?: boolean;
+  };
 }
 
 const SAFE_IMAGE_DATA_URL_RE =
   /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
-const VISION_MODEL_ID_RE =
-  /(vision|\bvl\b|-vl\b|\bvlm\b|-vlm\b|pixtral|llava|neva|kosmos|gemma-3|internvl|qwen2\.?5?-vl|llama-3\.2-\d+b-vision|llama-4)/i;
-
 export function isSafeImageDataUrl(url: string | undefined): url is string {
   return typeof url === 'string' && SAFE_IMAGE_DATA_URL_RE.test(url.trim());
 }
 
-export function isVisionModelId(modelId: string): boolean {
-  return VISION_MODEL_ID_RE.test(modelId);
-}
+export { isVisionModelId };
 
 function getProxySecretHeader(config: AppwriteConfig): Record<string, string> {
   const secret = config.proxySecret?.trim();
@@ -239,10 +247,15 @@ export function parseSseLine(line: string): ParsedCompletionChunk {
     }
     const choice = parsed?.choices?.[0];
     const delta = choice?.delta || choice?.message || {};
+    const reasoningDelta =
+      typeof delta.reasoning_content === 'string'
+        ? delta.reasoning_content
+        : typeof delta.reasoning === 'string'
+        ? delta.reasoning
+        : '';
     return {
       contentDelta: typeof delta.content === 'string' ? delta.content : '',
-      reasoningDelta:
-        typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '',
+      reasoningDelta,
       done: choice?.finish_reason === 'stop',
     };
   } catch {
@@ -294,11 +307,14 @@ export function extractCompletionFromJson(raw: unknown): {
     return { content: '', reasoning: '', error: obj.error };
   }
 
-  const choices = obj.choices as Array<{ message?: { content?: string; reasoning_content?: string } }> | undefined;
+  const choices = obj.choices as
+    | Array<{ message?: { content?: string; reasoning_content?: string; reasoning?: string } }>
+    | undefined;
   if (Array.isArray(choices) && choices[0]?.message) {
     return {
       content: choices[0].message.content || '',
-      reasoning: choices[0].message.reasoning_content || '',
+      reasoning:
+        choices[0].message.reasoning_content || choices[0].message.reasoning || '',
     };
   }
 
@@ -479,9 +495,11 @@ export function parseNvidiaModelsResponse(raw: unknown): {
     if (!id || seen.has(id)) continue;
     seen.add(id);
 
+    const metadata =
+      item && typeof item === 'object' ? (item as RawModelMetadata) : undefined;
     const curated = NVIDIA_MODELS.find((m) => m.id === id);
     if (curated) {
-      models.push(curated);
+      models.push(enrichModel(curated, metadata));
       continue;
     }
 
@@ -492,17 +510,19 @@ export function parseNvidiaModelsResponse(raw: unknown): {
         ? id.split('/')[0]
         : 'NVIDIA NIM';
 
-    const supportsVision = isVisionModelId(id);
-    models.push({
-      id,
-      name: formatModelDisplayName(id),
-      provider: `${owner} via upstream proxy`,
-      contextWindow: 'Live',
-      description: `Live model fetched from upstream provider (${id}).`,
-      supportsReasoning: id.includes('deepseek-r1') || id.includes('thinking'),
-      supportsVision,
-      speedTag: supportsVision ? 'Vision' : 'Live',
-    });
+    models.push(
+      enrichModel(
+        {
+          id,
+          name: formatModelDisplayName(id),
+          provider: `${owner} via upstream proxy`,
+          contextWindow: 'Live',
+          description: `Live model fetched from upstream provider (${id}).`,
+          speedTag: 'Live',
+        },
+        metadata
+      )
+    );
   }
 
   // Keep curated models first in order, followed by additional live models alphabetically
@@ -609,6 +629,7 @@ export interface CompletionOptions {
   activeSkills?: HermesSkill[];
   aiMode?: AiModeId;
   effortLevel?: EffortLevel;
+  modelCapabilities?: ResolvedModelCapabilities;
 }
 
 export interface EffectiveInferenceConfig {
@@ -669,19 +690,31 @@ export async function runChatCompletion(
     maxTokens,
     temperature
   );
-  const useExtendedThinking =
-    Boolean(options.extendedThinking) || effectiveConfig.forceThinking;
+  const curatedMatch = NVIDIA_MODELS.find((m) => m.id === modelId);
+  const caps =
+    options.modelCapabilities ?? resolveModelCapabilities(curatedMatch ?? modelId);
+  const useExtendedThinking = !caps.supportsReasoning
+    ? false
+    : caps.reasoningMode === 'always'
+    ? true
+    : Boolean(options.extendedThinking);
+  const reasoningExtras = buildReasoningPayloadExtras(
+    caps,
+    useExtendedThinking,
+    options.effortLevel
+  );
 
   const combinedSystemPrompt = buildCombinedSystemPrompt(
     systemPrompt,
     style?.instruction || '',
-    useExtendedThinking,
+    useExtendedThinking && caps.reasoningProtocol === 'none',
     options.activeSkills || [],
     {
       aiModeLabel: aiMode?.name,
       aiModeInstruction: aiMode?.instruction,
       effortLabel: effort?.name,
       effortInstruction: effort?.instruction,
+      reasoningDirective: reasoningExtras.systemDirective,
     }
   );
 
@@ -693,6 +726,7 @@ export async function runChatCompletion(
       {
         ...options,
         extendedThinking: useExtendedThinking,
+        modelCapabilities: caps,
       },
       effectiveConfig
     );
@@ -712,6 +746,12 @@ export async function runChatCompletion(
     effectiveConfig.maxTokens,
     config.mode === 'function-url'
   );
+  if (reasoningExtras.reasoning_effort) {
+    payload.reasoning_effort = reasoningExtras.reasoning_effort;
+  }
+  if (reasoningExtras.chat_template_kwargs) {
+    payload.chat_template_kwargs = reasoningExtras.chat_template_kwargs;
+  }
   const hasImages = payload.messages.some(
     (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')
   );
@@ -826,18 +866,20 @@ async function simulateNvidiaPreviewStream(
   const modeObj = AI_MODES.find((m) => m.id === aiModeId) || AI_MODES[0];
   const effortObj = EFFORT_LEVELS.find((e) => e.id === effortId) || EFFORT_LEVELS[1];
 
+  const caps =
+    options.modelCapabilities ??
+    resolveModelCapabilities(NVIDIA_MODELS.find((m) => m.id === modelId) ?? modelId);
+
   let reasoning = '';
   let reply = '';
 
-  if (
-    options.extendedThinking ||
-    effectiveConfig.forceThinking ||
+  const previewReasoningActive =
+    (caps.supportsReasoning &&
+      (Boolean(options.extendedThinking) || caps.reasoningMode === 'always')) ||
     aiModeId !== 'standard' ||
-    activeSkills.length > 0 ||
-    modelId.includes('deepseek-r1') ||
-    prompt.includes('reason') ||
-    prompt.includes('tradeoff')
-  ) {
+    activeSkills.length > 0;
+
+  if (previewReasoningActive) {
     const skillNote =
       activeSkills.length > 0
         ? `Loaded Hermes Skill(s): ${activeSkills.map((s) => `${s.slug} (${s.source})`).join(', ')}.`
@@ -888,6 +930,8 @@ async function simulateNvidiaPreviewStream(
       .join('\n');
   }
 
+  const wantsJsx =
+    /\b(react|jsx|tsx|komponen react|react component)\b/i.test(prompt);
   const wantsMermaid =
     /\b(mermaid|flowchart|sequence|erd|mindmap|gantt|alur kerja)\b/i.test(prompt);
   const wantsSvg =
@@ -900,8 +944,12 @@ async function simulateNvidiaPreviewStream(
     /\b(pptx|powerpoint|slide|presentasi|excel|xlsx|spreadsheet|csv|pdf|docx|word|laporan|proposal)\b/i.test(
       prompt
     );
+  const wantsMath =
+    /\b(latex|katex|rumus|persamaan|integral|matematika|formula|quadratic|kuadrat)\b/i.test(
+      prompt
+    );
 
-  if (activeSkills.length > 0 && !wantsMermaid && !wantsSvg && !wantsHtml && !wantsDoc) {
+  if (activeSkills.length > 0 && !wantsJsx && !wantsMermaid && !wantsSvg && !wantsHtml && !wantsDoc && !wantsMath) {
     const primary = activeSkills[0];
     const skillListMd = activeSkills
       .map((s) => `- **${s.name}** (${s.source}) — ${s.description}`)
@@ -924,6 +972,154 @@ async function simulateNvidiaPreviewStream(
 
       reply = `### Executing with Hermes Skill: \`${primary.name}\`\n\n${skillListMd}\n\n#### Workflow Applied to Your Prompt\n> ${lastUser?.content || '(no prompt text)'}\n\n${checklistLines || 'Applying the active `SKILL.md` instructions cleanly to your request.'}\n\nWhen you connect your **Appwrite Function URL**, this full \`SKILL.md\` specification is automatically injected into the system prompt sent to \`${modelId}\` on **NVIDIA NIM**.`;
     }
+  } else if (!hasAttachments && wantsJsx) {
+    reply = `Berikut contoh komponen **React + TypeScript (TSX)** interaktif dengan **Tailwind CSS** dan ikon **lucide-react** yang langsung dikompilasi dan dipratinjau di sandbox — klik **Expand** untuk mencoba tampilan desktop/tablet/mobile:
+
+\`\`\`tsx title="FocusChecklist.tsx"
+import { useState } from 'react';
+import { Check, Plus, RotateCcw, Trash2 } from 'lucide-react';
+
+interface Task {
+  id: number;
+  label: string;
+  done: boolean;
+}
+
+const INITIAL_TASKS: Task[] = [
+  { id: 1, label: 'Siapkan endpoint Appwrite Function', done: true },
+  { id: 2, label: 'Uji live preview React/TSX', done: false },
+  { id: 3, label: 'Coba OCR pada PDF hasil scan', done: false },
+];
+
+export default function FocusChecklist() {
+  const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
+  const [draft, setDraft] = useState('');
+
+  const completed = tasks.filter((t) => t.done).length;
+  const pct = tasks.length > 0 ? Math.round((completed / tasks.length) * 100) : 0;
+
+  const addTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = draft.trim();
+    if (!label) return;
+    setTasks((prev) => [...prev, { id: Date.now(), label, done: false }]);
+    setDraft('');
+  };
+
+  const toggle = (id: number) =>
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+
+  const remove = (id: number) =>
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+
+  return (
+    <div className="min-h-full bg-zinc-50 p-5 text-zinc-900 dark:bg-[#111315] dark:text-zinc-100">
+      <div className="mx-auto max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-[#16181B]">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight">Sprint Checklist</h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {completed} dari {tasks.length} selesai ({pct}%)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTasks(INITIAL_TASKS)}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Reset
+          </button>
+        </div>
+
+        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+          <div
+            className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+            style={{ width: pct + '%' }}
+          />
+        </div>
+
+        <form onSubmit={addTask} className="mt-4 flex gap-2">
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Tambah tugas baru..."
+            className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm outline-none focus:border-emerald-500 dark:border-zinc-700 dark:bg-zinc-900"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" />
+            Add
+          </button>
+        </form>
+
+        <ul className="mt-4 space-y-2">
+          {tasks.map((task) => (
+            <li
+              key={task.id}
+              className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 px-3 py-2 dark:border-zinc-800"
+            >
+              <button
+                type="button"
+                onClick={() => toggle(task.id)}
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-sm"
+              >
+                <span
+                  className={
+                    task.done
+                      ? 'flex h-4 w-4 shrink-0 items-center justify-center rounded border border-emerald-600 bg-emerald-600 text-white'
+                      : 'flex h-4 w-4 shrink-0 items-center justify-center rounded border border-zinc-300 dark:border-zinc-600'
+                  }
+                >
+                  {task.done && <Check className="h-3 w-3" />}
+                </span>
+                <span className={task.done ? 'truncate text-zinc-400 line-through' : 'truncate'}>
+                  {task.label}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => remove(task.id)}
+                aria-label="Remove task"
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-800"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+\`\`\``;
+  } else if (!hasAttachments && wantsMath) {
+    reply = `Berikut contoh **rumus kuadrat** dan **integral** yang dirender otomatis dengan **KaTeX** (inline maupun blok):
+
+Untuk persamaan $ax^2 + bx + c = 0$ dengan \\(a \\neq 0\\), akar-akarnya adalah:
+
+$$
+x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}
+$$
+
+Diskriminan $\\Delta = b^2 - 4ac$ menentukan jumlah akar real, dan contoh integral tentu:
+
+\\[\\int_0^1 x^2 \\, dx = \\frac{1}{3}\\]
+
+Simbol mata uang biasa seperti $10 dan $20 (atau kisaran $10-$20) serta kode inline \`$not_math$\` tetap ditampilkan sebagai teks normal.
+
+\`\`\`ts
+export function solveQuadratic(a: number, b: number, c: number): number[] {
+  const discriminant = b * b - 4 * a * c;
+  if (a === 0 || discriminant < 0) return [];
+  if (discriminant === 0) return [-b / (2 * a)];
+  const root = Math.sqrt(discriminant);
+  return [(-b - root) / (2 * a), (-b + root) / (2 * a)];
+}
+\`\`\``;
   } else if (!hasAttachments && wantsMermaid) {
     reply = `Berikut diagram alur **Mermaid** yang langsung dirender otomatis — klik **Expand** untuk zoom, ganti background, atau simpan sebagai **PNG / PDF**:
 
@@ -1045,7 +1241,9 @@ flowchart LR
       ? `\n\n#### Extracted Preview (\`${firstDoc.name}\`)\n> ${firstDoc.content.slice(0, 320).replace(/\s+/g, ' ').trim()}${firstDoc.content.length > 320 ? '...' : ''}`
       : '';
     const visionTip = hasImageAtt
-      ? ' When running live, choose a vision-capable model (such as **Llama 3.2 90B Vision**) so attached images are inspected.'
+      ? caps.supportsVision
+        ? ' Your selected model supports **Vision**, so these images will be sent directly when connected to live NVIDIA NIM.'
+        : ' Note: the currently selected model is text-only — switch to a **Vision** model (such as **Llama 3.2 90B Vision** or **Nemotron Nano 12B VL**) to inspect images live.'
       : '';
     reply = `I received your attached file(s) under **${modeObj.name}** mode (**${effortObj.name}** effort, max \`${effectiveConfig.maxTokens}\` tokens):\n\n${details}${snippet}\n\nIn **Preview Mode**, attachments are packaged locally into the OpenAI/NVIDIA-compatible \`messages\` payload — no backend parsing server required.${visionTip} Connect your **Appwrite Function URL** in the sidebar to run live analysis with \`${modelId}\`, or click **Export** below to save this reply as **PDF / DOCX / XLSX / PPTX**.`;
   } else if (

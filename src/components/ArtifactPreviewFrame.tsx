@@ -20,6 +20,11 @@ import {
   parseCsvText,
   splitMarkdownIntoSlides,
 } from '../utils/documentHelpers';
+import {
+  buildJsxPreviewDocument,
+  isReactPreviewLanguage,
+  prepareCompiledJsxForSandbox,
+} from '../utils/jsxPreview';
 
 export type PreviewViewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -64,6 +69,7 @@ export const ArtifactPreviewFrame: React.FC<ArtifactPreviewFrameProps> = ({
 }) => {
   const lang = artifact.language.toLowerCase();
   const isHtml = lang === 'html' || lang === 'htm';
+  const isJsx = isReactPreviewLanguage(lang);
   const isSvg = lang === 'svg';
   const isMermaid = lang === 'mermaid';
   const isSlides = lang === 'slides' || lang === 'slide';
@@ -75,6 +81,18 @@ export const ArtifactPreviewFrame: React.FC<ArtifactPreviewFrameProps> = ({
       <HtmlPreview
         artifact={artifact}
         mode={mode}
+        reloadKey={reloadKey}
+        viewport={viewport}
+      />
+    );
+  }
+
+  if (isJsx) {
+    return (
+      <JsxPreview
+        artifact={artifact}
+        mode={mode}
+        theme={theme}
         reloadKey={reloadKey}
         viewport={viewport}
       />
@@ -254,6 +272,222 @@ const HtmlPreview: React.FC<HtmlPreviewProps> = ({
         sandbox={sandboxFlags}
         referrerPolicy="no-referrer"
         className="block h-full w-full flex-1 border-0 bg-white"
+      />
+    </div>
+  );
+};
+
+interface JsxPreviewProps {
+  artifact: ArtifactItem;
+  mode: 'inline' | 'panel';
+  theme: 'light' | 'dark';
+  reloadKey: number;
+  viewport: PreviewViewport;
+}
+
+const JsxPreview: React.FC<JsxPreviewProps> = ({
+  artifact,
+  mode,
+  theme,
+  reloadKey,
+  viewport,
+}) => {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const rawId = useId();
+  const instanceId = `nuvra-jsx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const [inlineHeight, setInlineHeight] = useState(340);
+  const [srcDoc, setSrcDoc] = useState<string | null>(null);
+  const [compileError, setCompileError] = useState<string | null>(null);
+  const [isCompiling, setIsCompiling] = useState(false);
+
+  const isIncomplete = artifact.isComplete === false;
+
+  useEffect(() => {
+    if (isIncomplete) {
+      setSrcDoc(null);
+      setCompileError(null);
+      setIsCompiling(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCompiling(true);
+    setCompileError(null);
+
+    const compile = async () => {
+      try {
+        const { transform } = await import('sucrase');
+        if (cancelled) return;
+
+        const result = transform(artifact.content, {
+          transforms: ['typescript', 'jsx'],
+          production: true,
+          jsxRuntime: 'classic',
+          jsxPragma: 'React.createElement',
+          jsxFragmentPragma: 'React.Fragment',
+          disableESTransforms: true,
+          filePath: artifact.language.toLowerCase() === 'tsx' ? 'Component.tsx' : 'Component.jsx',
+        });
+
+        const prepared = prepareCompiledJsxForSandbox(result.code);
+        if (!prepared.ok) {
+          setSrcDoc(null);
+          setCompileError(prepared.error);
+          return;
+        }
+
+        const doc = buildJsxPreviewDocument({
+          prepared,
+          extraCss: artifact.extraCss,
+          instanceId,
+          reportHeight: mode === 'inline',
+          theme,
+        });
+        setSrcDoc(doc);
+      } catch (err) {
+        if (cancelled) return;
+        const message = err instanceof Error ? err.message : 'Failed to compile JSX/TSX.';
+        setSrcDoc(null);
+        setCompileError(message);
+      } finally {
+        if (!cancelled) setIsCompiling(false);
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      void compile();
+    }, 80);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [artifact.content, artifact.extraCss, artifact.language, instanceId, isIncomplete, mode, theme, reloadKey]);
+
+  useEffect(() => {
+    if (mode !== 'inline') return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      const payload = data as { type?: unknown; id?: unknown; height?: unknown };
+      if (payload.id !== instanceId) return;
+      if (
+        payload.type === 'nuvra-preview-height' &&
+        typeof payload.height === 'number' &&
+        Number.isFinite(payload.height)
+      ) {
+        const clamped = Math.min(Math.max(Math.round(payload.height) + 4, 220), 480);
+        setInlineHeight(clamped);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [instanceId, mode]);
+
+  // Isolated opaque origin: NEVER include allow-same-origin
+  const sandboxFlags =
+    'allow-scripts allow-forms allow-modals allow-downloads allow-pointer-lock';
+
+  if (isIncomplete) {
+    return (
+      <div
+        className={`flex items-center justify-center gap-2 bg-zinc-50 px-4 text-xs text-zinc-500 dark:bg-[#111315] dark:text-zinc-400 ${
+          mode === 'inline' ? 'h-[180px]' : 'min-h-0 flex-1'
+        }`}
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+        <span>Generating React component…</span>
+      </div>
+    );
+  }
+
+  if (compileError) {
+    return (
+      <div
+        role="alert"
+        className={`flex items-start gap-2.5 bg-red-50/70 p-4 text-xs text-red-900 dark:bg-red-950/30 dark:text-red-200 ${
+          mode === 'inline' ? 'min-h-[140px]' : 'min-h-0 flex-1 overflow-auto'
+        }`}
+      >
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+        <div className="min-w-0 space-y-1">
+          <p className="font-semibold">Unable to compile React preview</p>
+          <p className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed opacity-90">
+            {compileError}
+          </p>
+          <p className="pt-1 text-[11px] text-red-700/85 dark:text-red-300/80">
+            Switch to the Code tab to inspect or copy the component source.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isCompiling || !srcDoc) {
+    return (
+      <div
+        className={`flex items-center justify-center gap-2 bg-white px-4 text-xs text-zinc-500 dark:bg-[#111315] dark:text-zinc-400 ${
+          mode === 'inline' ? 'h-[220px]' : 'min-h-0 flex-1'
+        }`}
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+        <span>Compiling React component…</span>
+      </div>
+    );
+  }
+
+  if (mode === 'inline') {
+    return (
+      <div
+        className={`w-full overflow-hidden bg-white transition-[height] duration-150 dark:bg-[#111315] ${pickInlineHtmlHeightClass(
+          inlineHeight
+        )}`}
+      >
+        <iframe
+          ref={iframeRef}
+          key={`${artifact.id}-${reloadKey}-${theme}`}
+          title={artifact.title}
+          srcDoc={srcDoc}
+          sandbox={sandboxFlags}
+          referrerPolicy="no-referrer"
+          className="block h-full w-full border-0 bg-white dark:bg-[#111315]"
+        />
+      </div>
+    );
+  }
+
+  if (viewport === 'tablet' || viewport === 'mobile') {
+    const widthClass = viewport === 'mobile' ? 'w-[390px]' : 'w-[768px]';
+    return (
+      <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-zinc-100 p-4 dark:bg-zinc-900/90">
+        <div
+          className={`flex h-full min-h-[480px] max-w-full flex-col overflow-hidden rounded-xl border border-zinc-300 bg-white shadow-sm dark:border-zinc-700 dark:bg-[#111315] ${widthClass}`}
+        >
+          <iframe
+            ref={iframeRef}
+            key={`${artifact.id}-${reloadKey}-${viewport}-${theme}`}
+            title={`${artifact.title} (${viewport})`}
+            srcDoc={srcDoc}
+            sandbox={sandboxFlags}
+            referrerPolicy="no-referrer"
+            className="block h-full w-full flex-1 border-0 bg-white dark:bg-[#111315]"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-white dark:bg-[#111315]">
+      <iframe
+        ref={iframeRef}
+        key={`${artifact.id}-${reloadKey}-desktop-${theme}`}
+        title={artifact.title}
+        srcDoc={srcDoc}
+        sandbox={sandboxFlags}
+        referrerPolicy="no-referrer"
+        className="block h-full w-full flex-1 border-0 bg-white dark:bg-[#111315]"
       />
     </div>
   );

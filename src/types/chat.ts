@@ -60,6 +60,26 @@ export interface PromptTemplate {
   isCustom?: boolean;
 }
 
+export type ReasoningMode = 'none' | 'toggle' | 'always';
+
+export type ReasoningProtocol =
+  | 'none'
+  | 'native'
+  | 'enable-thinking'
+  | 'thinking'
+  | 'reasoning-effort'
+  | 'nemotron-system'
+  | 'slash-think';
+
+export type CapabilitySource = 'metadata' | 'catalog' | 'heuristic';
+
+export interface ModelCapabilityOverride {
+  supportsReasoning?: boolean;
+  supportsVision?: boolean;
+}
+
+export type ModelCapabilityOverrides = Record<string, ModelCapabilityOverride>;
+
 export interface NvidiaModel {
   id: string;
   name: string;
@@ -67,7 +87,10 @@ export interface NvidiaModel {
   contextWindow: string;
   description: string;
   supportsReasoning?: boolean;
+  reasoningMode?: ReasoningMode;
+  reasoningProtocol?: ReasoningProtocol;
   supportsVision?: boolean;
+  capabilitySource?: CapabilitySource;
   speedTag: string;
 }
 

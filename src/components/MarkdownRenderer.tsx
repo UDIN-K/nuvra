@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Braces,
   Check,
@@ -16,8 +16,14 @@ import {
   RotateCw,
 } from 'lucide-react';
 import type { ArtifactItem } from '../types/chat';
-import { parseMarkdownBlocks, VISUAL_PREVIEW_LANGUAGES } from '../utils/messageParser';
+import {
+  parseMarkdownBlocks,
+  tokenizeInlineMarkdown,
+  VISUAL_PREVIEW_LANGUAGES,
+} from '../utils/messageParser';
 import { ArtifactPreviewFrame } from './ArtifactPreviewFrame';
+import { HighlightedCode } from './HighlightedCode';
+import { MathFormula } from './MathFormula';
 
 interface MarkdownRendererProps {
   content: string;
@@ -37,7 +43,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   theme = 'light',
   disableInlineArtifacts = false,
 }) => {
-  const blocks = parseMarkdownBlocks(content);
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
     <div className="space-y-3.5 text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200">
@@ -73,6 +79,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               {renderInline(block.text)}
             </blockquote>
           );
+        }
+
+        if (block.type === 'math') {
+          return <MathFormula key={idx} tex={block.content} displayMode />;
         }
 
         if (block.type === 'hr') {
@@ -169,6 +179,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               key={idx}
               language={block.language}
               code={block.code}
+              isStreaming={isStreaming && block.isComplete === false}
               artifact={matchingArtifact}
               onOpenArtifact={onOpenArtifact}
             />
@@ -356,7 +367,11 @@ const InlineArtifactCard: React.FC<InlineArtifactCardProps> = ({
       ) : (
         <div className="bg-zinc-950">
           <pre className="max-h-[380px] overflow-auto p-3.5 font-mono text-[13px] leading-relaxed text-zinc-100">
-            <code>{artifact.content}</code>
+            <HighlightedCode
+              code={artifact.content}
+              language={artifact.language}
+              isStreaming={stillStreamingThisBlock}
+            />
           </pre>
           <div className="flex items-center justify-between border-t border-zinc-800/80 px-3.5 py-1 text-[10px] font-mono text-zinc-500">
             <span>{lineCount} lines</span>
@@ -371,6 +386,7 @@ const InlineArtifactCard: React.FC<InlineArtifactCardProps> = ({
 interface CodeBlockProps {
   language: string;
   code: string;
+  isStreaming?: boolean;
   artifact?: ArtifactItem;
   onOpenArtifact?: (artifact: ArtifactItem) => void;
 }
@@ -378,6 +394,7 @@ interface CodeBlockProps {
 const CodeBlock: React.FC<CodeBlockProps> = ({
   language,
   code,
+  isStreaming = false,
   artifact,
   onOpenArtifact,
 }) => {
@@ -429,52 +446,57 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
         </div>
       </div>
       <pre className="overflow-x-auto p-3.5 font-mono text-[13px] leading-relaxed text-zinc-100">
-        <code>{code}</code>
+        <HighlightedCode code={code} language={language} isStreaming={isStreaming} />
       </pre>
     </div>
   );
 };
 
 function renderInline(text: string): React.ReactNode[] {
-  // Tokenize inline markdown: `code`, **bold**, *italic*, [label](url)
-  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
-  const parts = text.split(tokenRegex);
+  const tokens = tokenizeInlineMarkdown(text);
 
-  return parts.map((part, idx) => {
-    if (!part) return null;
-
-    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+  return tokens.map((tok, idx) => {
+    if (tok.type === 'code') {
       return (
         <code
           key={idx}
           className="rounded-md bg-zinc-200/75 px-1.5 py-0.5 font-mono text-[13px] text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
         >
-          {part.slice(1, -1)}
+          {tok.text}
         </code>
       );
     }
 
-    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+    if (tok.type === 'math') {
+      return <MathFormula key={idx} tex={tok.text} displayMode={tok.display} />;
+    }
+
+    if (tok.type === 'bold') {
       return (
         <strong key={idx} className="font-semibold text-zinc-950 dark:text-white">
-          {part.slice(2, -2)}
+          {tok.text}
         </strong>
       );
     }
 
-    if (part.startsWith('*') && part.endsWith('*') && part.length >= 2) {
+    if (tok.type === 'strike') {
+      return (
+        <del key={idx} className="text-zinc-500 line-through dark:text-zinc-400">
+          {tok.text}
+        </del>
+      );
+    }
+
+    if (tok.type === 'italic') {
       return (
         <em key={idx} className="italic">
-          {part.slice(1, -1)}
+          {tok.text}
         </em>
       );
     }
 
-    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (linkMatch) {
-      const label = linkMatch[1];
-      const href = linkMatch[2].trim();
-      const safeHref = /^https?:\/\//i.test(href) ? href : '#';
+    if (tok.type === 'link') {
+      const safeHref = /^https?:\/\//i.test(tok.href) ? tok.href : '#';
       return (
         <a
           key={idx}
@@ -483,11 +505,11 @@ function renderInline(text: string): React.ReactNode[] {
           rel="noopener noreferrer"
           className="font-medium text-emerald-700 underline decoration-emerald-700/40 underline-offset-2 hover:decoration-emerald-700 dark:text-emerald-400 dark:decoration-emerald-400/40"
         >
-          {label}
+          {tok.label}
         </a>
       );
     }
 
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <React.Fragment key={idx}>{tok.text}</React.Fragment>;
   });
 }

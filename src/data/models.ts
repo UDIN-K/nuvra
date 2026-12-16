@@ -13,7 +13,12 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     name: 'Llama 3.3 70B',
     provider: 'Meta via NVIDIA NIM',
     contextWindow: '128K',
-    description: 'Balanced general-purpose reasoning, writing, and multilingual assistance.',
+    description: 'Balanced general-purpose writing, coding, and multilingual assistance.',
+    supportsReasoning: false,
+    reasoningMode: 'none',
+    reasoningProtocol: 'none',
+    supportsVision: false,
+    capabilitySource: 'catalog',
     speedTag: 'Fast',
   },
   {
@@ -21,9 +26,39 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     name: 'DeepSeek R1',
     provider: 'DeepSeek via NVIDIA NIM',
     contextWindow: '64K',
-    description: 'Deep step-by-step reasoning with visible thinking traces.',
+    description: 'Deep step-by-step reasoning with always-on thinking traces.',
     supportsReasoning: true,
+    reasoningMode: 'always',
+    reasoningProtocol: 'native',
+    supportsVision: false,
+    capabilitySource: 'catalog',
     speedTag: 'Reasoning',
+  },
+  {
+    id: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+    name: 'Nemotron Super 49B v1.5',
+    provider: 'NVIDIA',
+    contextWindow: '128K',
+    description: 'Hybrid NVIDIA reasoning model — toggle thinking on or off per task.',
+    supportsReasoning: true,
+    reasoningMode: 'toggle',
+    reasoningProtocol: 'nemotron-system',
+    supportsVision: false,
+    capabilitySource: 'catalog',
+    speedTag: 'Reasoning',
+  },
+  {
+    id: 'nvidia/nemotron-nano-12b-v2-vl',
+    name: 'Nemotron Nano 12B VL',
+    provider: 'NVIDIA',
+    contextWindow: '128K',
+    description: 'Multimodal vision + toggleable reasoning for charts, screenshots, and documents.',
+    supportsReasoning: true,
+    reasoningMode: 'toggle',
+    reasoningProtocol: 'slash-think',
+    supportsVision: true,
+    capabilitySource: 'catalog',
+    speedTag: 'Vision · Reasoning',
   },
   {
     id: 'nvidia/llama-3.1-nemotron-70b-instruct',
@@ -31,6 +66,11 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     provider: 'NVIDIA',
     contextWindow: '128K',
     description: 'NVIDIA-tuned instruction model optimized for helpfulness and clarity.',
+    supportsReasoning: false,
+    reasoningMode: 'none',
+    reasoningProtocol: 'none',
+    supportsVision: false,
+    capabilitySource: 'catalog',
     speedTag: 'Balanced',
   },
   {
@@ -39,6 +79,11 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     provider: 'Qwen via NVIDIA NIM',
     contextWindow: '32K',
     description: 'Focused on TypeScript, React, Python, and Appwrite backend functions.',
+    supportsReasoning: false,
+    reasoningMode: 'none',
+    reasoningProtocol: 'none',
+    supportsVision: false,
+    capabilitySource: 'catalog',
     speedTag: 'Code',
   },
   {
@@ -47,6 +92,11 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     provider: 'Mistral via NVIDIA NIM',
     contextWindow: '64K',
     description: 'Sparse MoE model suited for structured extraction and drafting.',
+    supportsReasoning: false,
+    reasoningMode: 'none',
+    reasoningProtocol: 'none',
+    supportsVision: false,
+    capabilitySource: 'catalog',
     speedTag: 'MoE',
   },
   {
@@ -55,7 +105,11 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     provider: 'Meta via NVIDIA NIM',
     contextWindow: '128K',
     description: 'Multimodal model for analyzing screenshots, diagrams, UI mockups, and photos.',
+    supportsReasoning: false,
+    reasoningMode: 'none',
+    reasoningProtocol: 'none',
     supportsVision: true,
+    capabilitySource: 'catalog',
     speedTag: 'Vision',
   },
 ];
@@ -219,7 +273,7 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
 export const DEFAULT_MODEL_ID = NVIDIA_MODELS[0].id;
 
 export const DEFAULT_SYSTEM_PROMPT =
-  'You are a thoughtful, clear, and concise AI assistant running in Nuvra Studio through Appwrite and NVIDIA NIM. Format responses with clean Markdown. Nuvra Studio renders interactive live previews directly in the workspace (both inline in chat and in the side Artifacts panel) and exports directly in the browser to PDF (.pdf), Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV (.csv), PNG, and Markdown (.md) — never claim you cannot preview or create those files. When creating web UIs, widgets, dashboards, calculators, games, or landing pages, ALWAYS output a single self-contained fenced ```html block with inline <style> and <script> (no broken relative file links). When creating vector graphics, logos, icons, or illustrations, wrap them in a fenced ```svg block with an explicit viewBox attribute. When creating flowcharts, sequence diagrams, ERDs, class diagrams, Gantt charts, or mindmaps, wrap them in a fenced ```mermaid block. When asked for a PDF or Word document (report, proposal, CV, memo), wrap it in a fenced ```document block with clean headings, lists, and tables. When asked for a PowerPoint or slide deck, wrap it in a fenced ```slides block separating each slide with `---` and a `#` or `##` title plus concise bullets or tables. When asked for an Excel or CSV spreadsheet, output clean Markdown tables or a fenced ```csv block.';
+  'You are a thoughtful, clear, and concise AI assistant running in Nuvra Studio through Appwrite and NVIDIA NIM. Format responses with clean Markdown. Nuvra Studio renders interactive live previews directly in the workspace (both inline in chat and in the side Artifacts panel) and exports directly in the browser to PDF (.pdf), Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV (.csv), PNG, and Markdown (.md) — never claim you cannot preview or create those files. When creating web UIs, widgets, dashboards, calculators, games, or landing pages, ALWAYS output a single self-contained fenced ```html block with inline <style> and <script> (no broken relative file links). When the user asks for a React component, output a self-contained fenced ```tsx or ```jsx block with a default-exported component (react, react-dom, lucide-react, and Tailwind CSS classes are supported in the live preview sandbox). When creating vector graphics, logos, icons, or illustrations, wrap them in a fenced ```svg block with an explicit viewBox attribute. When creating flowcharts, sequence diagrams, ERDs, class diagrams, Gantt charts, or mindmaps, wrap them in a fenced ```mermaid block. When asked for a PDF or Word document (report, proposal, CV, memo), wrap it in a fenced ```document block with clean headings, lists, and tables. When asked for a PowerPoint or slide deck, wrap it in a fenced ```slides block separating each slide with `---` and a `#` or `##` title plus concise bullets or tables. When asked for an Excel or CSV spreadsheet, output clean Markdown tables or a fenced ```csv block.';
 
 export const STARTER_PROMPTS: StarterPrompt[] = [
   {

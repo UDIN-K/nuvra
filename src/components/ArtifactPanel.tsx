@@ -27,6 +27,7 @@ import { exportSvgToPng } from '../utils/documentExporter';
 import type { ExportFormat } from '../utils/documentHelpers';
 import { ArtifactPreviewFrame, type PreviewViewport } from './ArtifactPreviewFrame';
 import { ExportMenu } from './ExportMenu';
+import { HighlightedCode } from './HighlightedCode';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ArtifactPanelProps {
@@ -56,6 +57,8 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
 
   const lang = artifact.language.toLowerCase();
   const isHtml = lang === 'html' || lang === 'htm';
+  const isJsx = lang === 'jsx' || lang === 'tsx';
+  const isWebPreview = isHtml || isJsx;
   const isSvg = lang === 'svg';
   const isMermaid = lang === 'mermaid';
   const isDocLike =
@@ -176,7 +179,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   };
 
   const lines = artifact.content.split('\n');
-  const showPreviewToolbar = tab === 'preview' && artifact.previewable && (isHtml || isSvg || isMermaid);
+  const showPreviewToolbar = tab === 'preview' && artifact.previewable && (isWebPreview || isSvg || isMermaid);
 
   return (
     <aside
@@ -195,7 +198,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
           </h2>
           <p className="truncate text-[11px] font-mono uppercase text-zinc-500 dark:text-zinc-400">
             {lang}
-            {hasBundledAssets ? ' +CSS/JS' : ''} · {lines.length} lines
+            {hasBundledAssets ? (isJsx ? ' +CSS' : ' +CSS/JS') : ''} · {lines.length} lines
           </p>
         </div>
 
@@ -311,7 +314,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
       {/* Slim Preview Controls Toolbar */}
       {showPreviewToolbar && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50 px-3.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-[#121417]">
-          {isHtml ? (
+          {isWebPreview ? (
             <>
               <div className="flex items-center gap-0.5 rounded-lg bg-zinc-200/70 p-0.5 dark:bg-zinc-800">
                 {(
@@ -467,18 +470,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
           />
         ) : (
           <div className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-4 font-mono text-[13px] leading-relaxed text-zinc-100">
-            <table className="w-full border-collapse">
-              <tbody>
-                {lines.map((line, idx) => (
-                  <tr key={idx}>
-                    <td className="w-10 select-none pr-4 text-right tabular-nums text-zinc-600">
-                      {idx + 1}
-                    </td>
-                    <td className="whitespace-pre text-zinc-100">{line || ' '}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <HighlightedCode code={artifact.content} language={lang} showLineNumbers />
           </div>
         )}
       </div>

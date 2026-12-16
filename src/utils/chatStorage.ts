@@ -10,14 +10,18 @@ import type {
   Conversation,
   CpanelSyncConfig,
   HermesSkill,
+  ModelCapabilityOverride,
+  ModelCapabilityOverrides,
   NvidiaModel,
   PromptTemplate,
 } from '../types/chat';
+import { enrichModel } from './modelCapabilities';
 
 export const CONVERSATIONS_STORAGE_KEY = 'nuvra_studio_conversations_v1';
 export const APPWRITE_CONFIG_STORAGE_KEY = 'nuvra_studio_appwrite_config_v1';
 export const THEME_STORAGE_KEY = 'nuvra_studio_theme_v1';
 export const MODELS_STORAGE_KEY = 'nuvra_studio_models_v1';
+export const MODEL_OVERRIDES_STORAGE_KEY = 'nuvra_studio_model_overrides_v1';
 export const CUSTOM_PROMPTS_STORAGE_KEY = 'nuvra_studio_custom_prompts_v1';
 export const INSTALLED_SKILLS_STORAGE_KEY = 'nuvra_studio_installed_skills_v1';
 export const CUSTOM_SKILLS_STORAGE_KEY = 'nuvra_studio_custom_skills_v1';
@@ -319,7 +323,28 @@ export function loadCachedModels(): NvidiaModel[] {
     const raw = localStorage.getItem(MODELS_STORAGE_KEY);
     if (!raw) return NVIDIA_MODELS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : NVIDIA_MODELS;
+    if (!Array.isArray(parsed) || parsed.length === 0) return NVIDIA_MODELS;
+    const curatedById = new Map(NVIDIA_MODELS.map((m) => [m.id, m]));
+    const hydrated: NvidiaModel[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string') {
+        continue;
+      }
+      const model = item as NvidiaModel;
+      const curated = curatedById.get(model.id);
+      if (curated && model.capabilitySource !== 'metadata') {
+        hydrated.push({
+          ...curated,
+          contextWindow:
+            model.contextWindow && model.contextWindow !== 'Live'
+              ? model.contextWindow
+              : curated.contextWindow,
+        });
+      } else {
+        hydrated.push(enrichModel(model));
+      }
+    }
+    return hydrated.length > 0 ? hydrated : NVIDIA_MODELS;
   } catch {
     return NVIDIA_MODELS;
   }
@@ -328,6 +353,41 @@ export function loadCachedModels(): NvidiaModel[] {
 export function saveCachedModels(models: NvidiaModel[]): void {
   try {
     localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(models));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadModelCapabilityOverrides(): ModelCapabilityOverrides {
+  try {
+    const raw = localStorage.getItem(MODEL_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: ModelCapabilityOverrides = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!id || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const entry = value as Record<string, unknown>;
+      const override: ModelCapabilityOverride = {};
+      if (typeof entry.supportsReasoning === 'boolean') {
+        override.supportsReasoning = entry.supportsReasoning;
+      }
+      if (typeof entry.supportsVision === 'boolean') {
+        override.supportsVision = entry.supportsVision;
+      }
+      if (Object.keys(override).length > 0) {
+        clean[id] = override;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveModelCapabilityOverrides(overrides: ModelCapabilityOverrides): void {
+  try {
+    localStorage.setItem(MODEL_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides));
   } catch {
     // Ignore storage quota errors cleanly
   }

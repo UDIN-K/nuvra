@@ -4,6 +4,7 @@ import {
   extractArtifacts,
   parseMarkdownBlocks,
   parseThinkTags,
+  tokenizeInlineMarkdown,
 } from './messageParser';
 
 test('parseThinkTags extracts complete reasoning block and answer', () => {
@@ -161,3 +162,84 @@ test('parseMarkdownBlocks parses headings, tables, lists, and code blocks', () =
   assert.equal(blocks[3].type, 'table');
   assert.equal(blocks[4].type, 'code');
 });
+
+test('parseMarkdownBlocks parses $$ and \\[ display math blocks', () => {
+  const md = [
+    'Before paragraph.',
+    '$$',
+    '\\int_0^1 x^2 \\, dx = \\frac{1}{3}',
+    '$$',
+    'Single line:',
+    '\\[E = mc^2\\]',
+    'After.',
+  ].join('\n');
+
+  const blocks = parseMarkdownBlocks(md);
+  assert.equal(blocks.length, 5);
+  assert.equal(blocks[1].type, 'math');
+  if (blocks[1].type === 'math') {
+    assert.equal(blocks[1].content, '\\int_0^1 x^2 \\, dx = \\frac{1}{3}');
+    assert.equal(blocks[1].isComplete, true);
+  }
+  assert.equal(blocks[3].type, 'math');
+  if (blocks[3].type === 'math') {
+    assert.equal(blocks[3].content, 'E = mc^2');
+  }
+});
+
+test('tokenizeInlineMarkdown parses inline math while ignoring currency and inline code', () => {
+  const tokens = tokenizeInlineMarkdown(
+    'Formula $E = mc^2$, alt \\(a + b\\), code `$not_math$`, escaped \\$50, **bold**, ~~strike~~, *italic*, [link](https://example.com).'
+  );
+
+  assert.ok(tokens.some((t) => t.type === 'math' && t.text === 'E = mc^2' && !t.display));
+  assert.ok(tokens.some((t) => t.type === 'math' && t.text === 'a + b' && !t.display));
+  assert.ok(tokens.some((t) => t.type === 'code' && t.text === '$not_math$'));
+  assert.ok(tokens.some((t) => t.type === 'text' && t.text.includes('escaped $50')));
+  assert.ok(tokens.some((t) => t.type === 'bold' && t.text === 'bold'));
+  assert.ok(tokens.some((t) => t.type === 'strike' && t.text === 'strike'));
+  assert.ok(tokens.some((t) => t.type === 'italic' && t.text === 'italic'));
+  assert.ok(
+    tokens.some((t) => t.type === 'link' && t.label === 'link' && t.href === 'https://example.com')
+  );
+  assert.equal(tokens.filter((t) => t.type === 'math').length, 2);
+
+  const currencyTokens = tokenizeInlineMarkdown(
+    'Costs $10 and $20, range $10-$20, sum ($5+$10), or $100.'
+  );
+  assert.equal(currencyTokens.some((t) => t.type === 'math'), false);
+
+  const midDisplay = tokenizeInlineMarkdown('Inline $$x^2 + y^2$$ display.');
+  assert.ok(midDisplay.some((t) => t.type === 'math' && t.text === 'x^2 + y^2' && t.display));
+});
+
+test('extractArtifacts detects previewable React/JSX/TSX components, bundles sibling CSS, and skips tiny fragments', () => {
+  const md = [
+    '```jsx',
+    '<button>Tiny</button>',
+    '```',
+    '',
+    '```css',
+    '.pill { color: #10b981; }',
+    '```',
+    '',
+    '```react-ts',
+    "import { useState } from 'react';",
+    "import './styles.css';",
+    'export default function CounterCard() {',
+    '  const [count, setCount] = useState(0);',
+    '  return <button className="pill" onClick={() => setCount(count + 1)}>{count}</button>;',
+    '}',
+    '```',
+  ].join('\n');
+
+  const artifacts = extractArtifacts(md, 'msg_jsx');
+  assert.equal(artifacts.length, 1);
+  assert.equal(artifacts[0].language, 'tsx');
+  assert.equal(artifacts[0].previewable, true);
+  assert.equal(artifacts[0].title, 'CounterCard (TSX)');
+  assert.equal(artifacts[0].extraCss?.length, 1);
+  assert.ok(artifacts[0].extraCss?.[0].includes('.pill'));
+});
+
+

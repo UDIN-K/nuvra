@@ -1,4 +1,5 @@
 import type { ArtifactItem } from '../types/chat';
+import { isReactComponentArtifact, isReactPreviewLanguage } from './jsxPreview';
 
 export interface ParsedThinkResult {
   reasoning: string;
@@ -53,13 +54,14 @@ export type MarkdownBlock =
       isComplete?: boolean;
       artifactIndex?: number;
     }
+  | { type: 'math'; content: string; isComplete?: boolean }
   | { type: 'blockquote'; text: string }
   | { type: 'ul'; items: string[] }
   | { type: 'ol'; items: string[] }
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'hr' };
 
-export const VISUAL_PREVIEW_LANGUAGES = new Set(['html', 'svg', 'mermaid']);
+export const VISUAL_PREVIEW_LANGUAGES = new Set(['html', 'svg', 'mermaid', 'jsx', 'tsx']);
 
 const PREVIEWABLE_LANGUAGES = new Set([
   'html',
@@ -134,6 +136,12 @@ export function normalizeArtifactLanguage(rawLang: string, code: string): string
   if (cleaned === 'mermaid' || cleaned === 'mmd') {
     return 'mermaid';
   }
+  if (cleaned === 'jsx' || cleaned === 'react' || cleaned === 'reactjs' || cleaned === 'javascriptreact') {
+    return 'jsx';
+  }
+  if (cleaned === 'tsx' || cleaned === 'react-ts' || cleaned === 'typescriptreact') {
+    return 'tsx';
+  }
   if (cleaned === 'xml' && looksLikeSvg(code)) {
     return 'svg';
   }
@@ -148,6 +156,9 @@ export function normalizeArtifactLanguage(rawLang: string, code: string): string
 
 function isArtifactPreviewable(lang: string, code: string): boolean {
   if (PREVIEWABLE_LANGUAGES.has(lang)) return true;
+  if (isReactPreviewLanguage(lang) && isReactComponentArtifact(code)) {
+    return true;
+  }
   if (lang === 'json' && isValidStructuredJson(code) && code.split('\n').length >= 3) {
     return true;
   }
@@ -211,6 +222,15 @@ function inferArtifactTitle(lang: string, code: string, index: number, meta?: st
   }
   if (lang === 'json') {
     return extractTitleFromMeta(meta) || `JSON Data ${index}`;
+  }
+  if (isReactPreviewLanguage(lang)) {
+    const metaTitle = extractTitleFromMeta(meta);
+    if (metaTitle) return metaTitle;
+    const compMatch =
+      code.match(/\bexport\s+default\s+(?:function|class)\s+([A-Z][A-Za-z0-9_]*)\b/) ||
+      code.match(/^(?:export\s+)?(?:function|class|const)\s+([A-Z][A-Za-z0-9_]*)\b/m);
+    if (compMatch?.[1]) return `${compMatch[1]} (${lang.toUpperCase()})`;
+    return `React Component ${index}`;
   }
   const metaTitle = extractTitleFromMeta(meta);
   if (metaTitle) return metaTitle;
@@ -309,6 +329,13 @@ export function extractArtifacts(markdown: string, messageId: string): ArtifactI
           .map((j) => j.code);
         if (matchedCss.length > 0) extraCss = matchedCss;
         if (matchedJs.length > 0) extraJs = matchedJs;
+      } else if (isReactPreviewLanguage(entry.lang) && isPreviewable) {
+        const hasRelativeCssImport =
+          /^\s*import\s+['"]\.{1,2}\/[^'"]+\.(?:css|scss|sass|less)['"]/m.test(entry.code);
+        if (hasRelativeCssImport && cssEntries.length > 0) {
+          const matchedCss = cssEntries.filter((c) => c.code.trim()).map((c) => c.code);
+          if (matchedCss.length > 0) extraCss = matchedCss;
+        }
       }
 
       artifacts.push({
@@ -434,6 +461,78 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
       continue;
     }
 
+    // Display math block: $$...$$ (single or multi-line)
+    if (trimmed.startsWith('$$')) {
+      if (trimmed.length >= 4 && trimmed.endsWith('$$')) {
+        blocks.push({
+          type: 'math',
+          content: trimmed.slice(2, -2).trim(),
+          isComplete: true,
+        });
+        i += 1;
+        continue;
+      }
+      const mathLines: string[] = [];
+      const firstRest = trimmed.slice(2).trim();
+      if (firstRest) mathLines.push(firstRest);
+      let isComplete = false;
+      i += 1;
+      while (i < lines.length) {
+        const curTrim = lines[i].trim();
+        if (curTrim.endsWith('$$')) {
+          const beforeClose = curTrim.slice(0, -2).trim();
+          if (beforeClose) mathLines.push(beforeClose);
+          isComplete = true;
+          i += 1;
+          break;
+        }
+        mathLines.push(lines[i]);
+        i += 1;
+      }
+      blocks.push({
+        type: 'math',
+        content: mathLines.join('\n').trim(),
+        isComplete,
+      });
+      continue;
+    }
+
+    // Display math block: \[...\] (single or multi-line)
+    if (trimmed.startsWith('\\[')) {
+      if (trimmed.length >= 4 && trimmed.endsWith('\\]')) {
+        blocks.push({
+          type: 'math',
+          content: trimmed.slice(2, -2).trim(),
+          isComplete: true,
+        });
+        i += 1;
+        continue;
+      }
+      const mathLines: string[] = [];
+      const firstRest = trimmed.slice(2).trim();
+      if (firstRest) mathLines.push(firstRest);
+      let isComplete = false;
+      i += 1;
+      while (i < lines.length) {
+        const curTrim = lines[i].trim();
+        if (curTrim.endsWith('\\]')) {
+          const beforeClose = curTrim.slice(0, -2).trim();
+          if (beforeClose) mathLines.push(beforeClose);
+          isComplete = true;
+          i += 1;
+          break;
+        }
+        mathLines.push(lines[i]);
+        i += 1;
+      }
+      blocks.push({
+        type: 'math',
+        content: mathLines.join('\n').trim(),
+        isComplete,
+      });
+      continue;
+    }
+
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ type: 'hr' });
@@ -510,6 +609,8 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
         /^(`{3,}|~{3,})/.test(nextTrim) ||
         /^<svg[\s>]/i.test(nextTrim) ||
         /^(?:<!doctype\s+html\b|<html[\s>])/i.test(nextTrim) ||
+        nextTrim.startsWith('$$') ||
+        nextTrim.startsWith('\\[') ||
         /^#{1,4}\s+/.test(nextTrim) ||
         nextTrim.startsWith('>') ||
         /^[-*+]\s+/.test(nextTrim) ||
@@ -525,6 +626,182 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
   }
 
   return blocks;
+}
+
+export type InlineToken =
+  | { type: 'text'; text: string }
+  | { type: 'code'; text: string }
+  | { type: 'math'; text: string; display: boolean }
+  | { type: 'bold'; text: string }
+  | { type: 'italic'; text: string }
+  | { type: 'strike'; text: string }
+  | { type: 'link'; label: string; href: string };
+
+/**
+ * Linear scanner for inline markdown (`code`, **bold**, *italic*, ~~strike~~, [label](url))
+ * and LaTeX math (`$...$`, `$$...$$`, `\(...\)`). Inline code wins over math so `$x$`
+ * inside backticks remains literal, and currency like `$10 and $20` stays plain text.
+ */
+export function tokenizeInlineMarkdown(input: string): InlineToken[] {
+  const tokens: InlineToken[] = [];
+  let i = 0;
+  let buf = '';
+
+  const flush = () => {
+    if (buf) {
+      tokens.push({ type: 'text', text: buf });
+      buf = '';
+    }
+  };
+
+  while (i < input.length) {
+    const ch = input[i];
+
+    // Escaped dollar sign \$ -> literal $
+    if (ch === '\\' && input[i + 1] === '$') {
+      buf += '$';
+      i += 2;
+      continue;
+    }
+
+    // Inline code: `...`
+    if (ch === '`') {
+      const close = input.indexOf('`', i + 1);
+      if (close > i + 1) {
+        flush();
+        tokens.push({ type: 'code', text: input.slice(i + 1, close) });
+        i = close + 1;
+        continue;
+      }
+    }
+
+    // Inline LaTeX: \(...\)
+    if (ch === '\\' && input[i + 1] === '(') {
+      const close = input.indexOf('\\)', i + 2);
+      if (close > i + 2) {
+        const inner = input.slice(i + 2, close);
+        if (!inner.includes('\n') && inner.trim()) {
+          flush();
+          tokens.push({ type: 'math', text: inner, display: false });
+          i = close + 2;
+          continue;
+        }
+      }
+    }
+
+    // Mid-paragraph display LaTeX: $$...$$
+    if (ch === '$' && input[i + 1] === '$') {
+      const close = input.indexOf('$$', i + 2);
+      if (close > i + 2) {
+        const inner = input.slice(i + 2, close).trim();
+        if (inner) {
+          flush();
+          tokens.push({ type: 'math', text: inner, display: true });
+          i = close + 2;
+          continue;
+        }
+      }
+    }
+
+    // Inline LaTeX: $...$ (single line, rejects currency like "$10 and $20" or "$10-$20")
+    if (ch === '$' && input[i + 1] !== '$') {
+      const prev = i > 0 ? input[i - 1] : '';
+      const next = i + 1 < input.length ? input[i + 1] : '';
+      if (next && !/\s/.test(next) && prev !== '$' && !/\d/.test(prev)) {
+        let close = i + 1;
+        let found = -1;
+        while (close < input.length) {
+          if (input[close] === '\n') break;
+          if (input[close] === '\\' && close + 1 < input.length) {
+            close += 2;
+            continue;
+          }
+          if (input[close] === '$') {
+            const beforeClose = input[close - 1];
+            const afterClose = close + 1 < input.length ? input[close + 1] : '';
+            if (
+              close > i + 1 &&
+              !/\s/.test(beforeClose) &&
+              afterClose !== '$' &&
+              !/\d/.test(afterClose)
+            ) {
+              found = close;
+            }
+            break;
+          }
+          close += 1;
+        }
+        if (found !== -1) {
+          flush();
+          tokens.push({ type: 'math', text: input.slice(i + 1, found), display: false });
+          i = found + 1;
+          continue;
+        }
+      }
+    }
+
+    // Bold: **...**
+    if (ch === '*' && input[i + 1] === '*') {
+      const close = input.indexOf('**', i + 2);
+      if (close > i + 2 && !input.slice(i + 2, close).includes('\n')) {
+        flush();
+        tokens.push({ type: 'bold', text: input.slice(i + 2, close) });
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Strikethrough: ~~...~~
+    if (ch === '~' && input[i + 1] === '~') {
+      const close = input.indexOf('~~', i + 2);
+      if (close > i + 2 && !input.slice(i + 2, close).includes('\n')) {
+        flush();
+        tokens.push({ type: 'strike', text: input.slice(i + 2, close) });
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Italic: *...*
+    if (ch === '*' && input[i + 1] !== '*') {
+      const close = input.indexOf('*', i + 1);
+      if (
+        close > i + 1 &&
+        !/\s/.test(input[i + 1]) &&
+        !/\s/.test(input[close - 1]) &&
+        !input.slice(i + 1, close).includes('\n')
+      ) {
+        flush();
+        tokens.push({ type: 'italic', text: input.slice(i + 1, close) });
+        i = close + 1;
+        continue;
+      }
+    }
+
+    // Link: [label](href)
+    if (ch === '[') {
+      const closeBracket = input.indexOf(']', i + 1);
+      if (closeBracket > i + 1 && input[closeBracket + 1] === '(') {
+        const closeParen = input.indexOf(')', closeBracket + 2);
+        if (closeParen > closeBracket + 2) {
+          const label = input.slice(i + 1, closeBracket);
+          const href = input.slice(closeBracket + 2, closeParen).trim();
+          if (!label.includes('\n') && !href.includes('\n')) {
+            flush();
+            tokens.push({ type: 'link', label, href });
+            i = closeParen + 1;
+            continue;
+          }
+        }
+      }
+    }
+
+    buf += ch;
+    i += 1;
+  }
+
+  flush();
+  return tokens;
 }
 
 function splitTableRow(row: string): string[] {

@@ -319,3 +319,56 @@ test('parseNvidiaModelsResponse tags vision models and parseSseLine surfaces err
   assert.equal(errChunk.done, true);
   assert.equal(errChunk.error, 'Upstream stream timeout');
 });
+
+test('parseSseLine and extractCompletionFromJson read both reasoning_content and reasoning fields', () => {
+  const sse = parseSseLine(
+    'data: {"choices":[{"delta":{"content":"42","reasoning":"Compute 6*7"}}]}'
+  );
+  assert.equal(sse.contentDelta, '42');
+  assert.equal(sse.reasoningDelta, 'Compute 6*7');
+
+  const json = extractCompletionFromJson({
+    choices: [{ message: { content: 'Done', reasoning: 'Verified step by step' } }],
+  });
+  assert.equal(json.content, 'Done');
+  assert.equal(json.reasoning, 'Verified step by step');
+});
+
+test('parseNvidiaModelsResponse enriches reasoning, vision, contextWindow, and API metadata', () => {
+  const res = parseNvidiaModelsResponse({
+    data: [
+      { id: 'qwen/qwen3-235b-a22b', owned_by: 'qwen', max_model_len: 40960 },
+      { id: 'nvidia/nemotron-nano-12b-v2-vl', owned_by: 'nvidia', max_model_len: 131072 },
+      { id: 'deepseek-ai/deepseek-v3.2', owned_by: 'deepseek-ai' },
+      { id: 'openai/gpt-oss-120b', owned_by: 'openai' },
+      {
+        id: 'acme/custom-mm-reasoner',
+        owned_by: 'acme',
+        max_model_len: 262144,
+        input_modalities: ['text', 'image'],
+        capabilities: { reasoning: true },
+      },
+    ],
+  });
+  const byId = new Map(res.models.map((m) => [m.id, m]));
+
+  const qwen3 = byId.get('qwen/qwen3-235b-a22b');
+  assert.equal(qwen3?.supportsReasoning, true);
+  assert.equal(qwen3?.reasoningMode, 'toggle');
+  assert.equal(qwen3?.contextWindow, '40K');
+
+  const nanoVl = byId.get('nvidia/nemotron-nano-12b-v2-vl');
+  assert.equal(nanoVl?.supportsVision, true);
+  assert.equal(nanoVl?.supportsReasoning, true);
+  assert.equal(nanoVl?.speedTag, 'Vision · Reasoning');
+
+  assert.equal(byId.get('deepseek-ai/deepseek-v3.2')?.reasoningProtocol, 'thinking');
+  assert.equal(byId.get('openai/gpt-oss-120b')?.reasoningProtocol, 'reasoning-effort');
+
+  const custom = byId.get('acme/custom-mm-reasoner');
+  assert.equal(custom?.contextWindow, '256K');
+  assert.equal(custom?.supportsVision, true);
+  assert.equal(custom?.supportsReasoning, true);
+  assert.equal(custom?.capabilitySource, 'metadata');
+});
+

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Blocks,
   BookOpen,
+  Download,
   LogIn,
   MessageSquarePlus,
   Moon,
@@ -12,6 +13,7 @@ import {
   Server,
   Sun,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { getUserInitials } from '../services/cpanelSyncClient';
@@ -48,6 +50,8 @@ interface SidebarProps {
   onOpenAppwriteSettings: () => void;
   onOpenAuth: () => void;
   onOpenAccount: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -74,10 +78,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAppwriteSettings,
   onOpenAuth,
   onOpenAccount,
+  onExportBackup,
+  onImportBackup,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -355,6 +362,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {theme}
           </span>
         </button>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <span className="truncate text-zinc-600 dark:text-zinc-400">Backup JSON</span>
+          <div className="flex items-center gap-1 shrink-0">
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) {
+                  void onImportBackup(file);
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={onExportBackup}
+              aria-label="Export workspace backup as JSON"
+              title="Export workspace JSON"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-normal text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              <Download className="h-3 w-3" />
+              <span>Export</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => backupInputRef.current?.click()}
+              aria-label="Import workspace backup JSON"
+              title="Import & merge workspace JSON"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-normal text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              <Upload className="h-3 w-3" />
+              <span>Import</span>
+            </button>
+          </div>
+        </div>
 
         <div className="pt-1 border-t border-zinc-200/80 dark:border-zinc-800/80">
           {authSession ? (

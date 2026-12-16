@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Brain,
+  Check,
+  Eye,
   LogIn,
   Menu,
   PanelLeft,
@@ -14,6 +17,7 @@ import { AuthModal } from './components/AuthModal';
 import { ChatComposer } from './components/ChatComposer';
 import { ExportMenu } from './components/ExportMenu';
 import { MessageItem } from './components/MessageItem';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PromptLibraryModal } from './components/PromptLibraryModal';
 import { Sidebar } from './components/Sidebar';
 import { SkillLibraryModal } from './components/SkillLibraryModal';
@@ -42,6 +46,8 @@ import type {
   EffortLevel,
   HermesSkill,
   MessageVariant,
+  ModelCapabilityOverride,
+  ModelCapabilityOverrides,
   NvidiaModel,
   PromptTemplate,
   ResponseStyleId,
@@ -60,6 +66,7 @@ import {
   loadCustomPrompts,
   loadCustomSkills,
   loadInstalledSkillIds,
+  loadModelCapabilityOverrides,
   saveAppwriteConfig,
   saveAuthSession,
   saveCachedModels,
@@ -68,11 +75,21 @@ import {
   saveCustomPrompts,
   saveCustomSkills,
   saveInstalledSkillIds,
+  saveModelCapabilityOverrides,
   stripTransientAttachmentData,
   THEME_STORAGE_KEY,
   type SaveConversationsResult,
 } from './utils/chatStorage';
 import { extractArtifacts, parseThinkTags } from './utils/messageParser';
+import {
+  computeModelSwitchPatch,
+  resolveModelCapabilities,
+} from './utils/modelCapabilities';
+import {
+  downloadWorkspaceBackup,
+  MAX_BACKUP_BYTES,
+  parseWorkspaceBackup,
+} from './utils/workspaceBackup';
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
@@ -106,6 +123,10 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [appwriteConfig, setAppwriteConfig] = useState<AppwriteConfig>(loadAppwriteConfig);
   const [models, setModels] = useState<NvidiaModel[]>(loadCachedModels);
+  const [modelOverrides, setModelOverrides] = useState<ModelCapabilityOverrides>(
+    loadModelCapabilityOverrides
+  );
+  const [modelSwitchNotice, setModelSwitchNotice] = useState<string | null>(null);
   const [customPrompts, setCustomPrompts] = useState<PromptTemplate[]>(loadCustomPrompts);
   const [installedSkillIds, setInstalledSkillIds] = useState<string[]>(loadInstalledSkillIds);
   const [customSkills, setCustomSkills] = useState<HermesSkill[]>(loadCustomSkills);
@@ -125,6 +146,10 @@ export default function App() {
   const [activeArtifact, setActiveArtifact] = useState<ArtifactItem | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -181,6 +206,10 @@ export default function App() {
     } else {
       root.classList.remove('dark');
     }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', theme === 'dark' ? '#111315' : '#F9FAFB');
+    }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
@@ -222,23 +251,44 @@ export default function App() {
       return;
     }
 
+    const inheritedModelId = activeConversation?.modelId;
+    const inheritedEffort = activeConversation?.effortLevel || 'medium';
+    const inheritedModel = inheritedModelId
+      ? models.find((m) => m.id === inheritedModelId) ?? inheritedModelId
+      : undefined;
+    const inheritedCaps = resolveModelCapabilities(
+      inheritedModel,
+      undefined,
+      inheritedModelId ? modelOverrides[inheritedModelId] : undefined
+    );
+    const inheritedThinking =
+      inheritedCaps.reasoningMode === 'always'
+        ? true
+        : inheritedCaps.reasoningMode === 'none'
+        ? false
+        : Boolean(activeConversation?.extendedThinking);
+
     const fresh = createConversation({
-      modelId: activeConversation?.modelId,
+      modelId: inheritedModelId,
       styleId: activeConversation?.styleId || 'normal',
       aiMode: activeConversation?.aiMode || 'standard',
-      effortLevel: activeConversation?.effortLevel || 'medium',
-      extendedThinking: activeConversation?.extendedThinking || false,
+      effortLevel: inheritedEffort,
+      extendedThinking: inheritedThinking,
+      maxTokens: activeConversation?.maxTokens || 2048,
       activeSkillIds: activeConversation?.activeSkillIds || [],
     });
     setConversations((prev) => [fresh, ...prev]);
     setActiveId(fresh.id);
   }, [
     conversations,
+    models,
+    modelOverrides,
     activeConversation?.modelId,
     activeConversation?.styleId,
     activeConversation?.aiMode,
     activeConversation?.effortLevel,
     activeConversation?.extendedThinking,
+    activeConversation?.maxTokens,
     activeConversation?.activeSkillIds,
   ]);
 
@@ -364,7 +414,18 @@ export default function App() {
               }));
             },
           },
-          { styleId, extendedThinking, activeSkills: skillsForRun, aiMode, effortLevel }
+          {
+            styleId,
+            extendedThinking,
+            activeSkills: skillsForRun,
+            aiMode,
+            effortLevel,
+            modelCapabilities: resolveModelCapabilities(
+              models.find((m) => m.id === modelId) ?? modelId,
+              undefined,
+              modelOverrides[modelId]
+            ),
+          }
         );
 
         const durationMs = Date.now() - startedAt;
@@ -445,7 +506,7 @@ export default function App() {
         setStreamingMessageId(null);
       }
     },
-    [appwriteConfig, handleOpenArtifact, scrollToBottom, updateConversation]
+    [appwriteConfig, handleOpenArtifact, modelOverrides, models, scrollToBottom, updateConversation]
   );
 
   const handleSend = useCallback(
@@ -453,6 +514,21 @@ export default function App() {
       if (!activeConversation || streamingMessageId) return;
 
       const effectiveModelId = overrideModelId || activeConversation.modelId;
+      const switchedModel = effectiveModelId !== activeConversation.modelId;
+      const switchPatch = switchedModel
+        ? computeModelSwitchPatch(
+            activeConversation,
+            models.find((m) => m.id === effectiveModelId) ?? effectiveModelId,
+            modelOverrides[effectiveModelId]
+          )
+        : null;
+      const effectiveMaxTokens = switchPatch
+        ? switchPatch.maxTokens
+        : activeConversation.maxTokens;
+      const effectiveThinking = switchPatch
+        ? switchPatch.extendedThinking
+        : Boolean(activeConversation.extendedThinking);
+
       const userMsg: ChatMessage = {
         id: generateId('msg'),
         role: 'user',
@@ -472,6 +548,8 @@ export default function App() {
         ...conv,
         title: nextTitle,
         modelId: effectiveModelId,
+        maxTokens: effectiveMaxTokens,
+        extendedThinking: effectiveThinking,
         messages: updatedHistory,
         updatedAt: Date.now(),
       }));
@@ -482,11 +560,11 @@ export default function App() {
         activeConversation.systemPrompt,
         effectiveModelId,
         activeConversation.temperature,
-        activeConversation.maxTokens,
+        effectiveMaxTokens,
         activeConversation.styleId || 'normal',
         activeConversation.aiMode || 'standard',
         activeConversation.effortLevel || 'medium',
-        Boolean(activeConversation.extendedThinking),
+        effectiveThinking,
         activeSkills
       );
     },
@@ -494,6 +572,8 @@ export default function App() {
       activeConversation,
       streamingMessageId,
       activeSkills,
+      models,
+      modelOverrides,
       updateConversation,
       executeCompletion,
     ]
@@ -767,6 +847,87 @@ export default function App() {
     [handleSaveConversationsResult]
   );
 
+  useEffect(() => {
+    if (!backupNotice?.ok) return;
+    const timer = window.setTimeout(() => setBackupNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [backupNotice]);
+
+  const handleExportWorkspaceBackup = useCallback(() => {
+    downloadWorkspaceBackup({
+      conversations,
+      customPrompts,
+      customSkills,
+      installedSkillIds,
+      updatedAt: Date.now(),
+    });
+    setBackupNotice({
+      ok: true,
+      message:
+        'Workspace backup exported as JSON (image previews and secrets are excluded).',
+    });
+  }, [conversations, customPrompts, customSkills, installedSkillIds]);
+
+  const handleImportWorkspaceBackup = useCallback(
+    async (file: File): Promise<{ ok: boolean; message: string }> => {
+      if (file.size > MAX_BACKUP_BYTES) {
+        const res = {
+          ok: false,
+          message: 'Backup file exceeds the 15 MB limit.',
+        };
+        setBackupNotice(res);
+        return res;
+      }
+      try {
+        const raw = await file.text();
+        const parsed = parseWorkspaceBackup(raw);
+        if (!parsed.ok) {
+          const res = { ok: false, message: parsed.error };
+          setBackupNotice(res);
+          return res;
+        }
+        const merged = mergeWorkspaceSnapshots(
+          {
+            conversations,
+            customPrompts,
+            customSkills,
+            installedSkillIds,
+            updatedAt: Date.now(),
+          },
+          parsed.snapshot
+        );
+        applyMergedSnapshot(merged);
+        if (
+          activeConversation &&
+          activeConversation.messages.length === 0 &&
+          parsed.snapshot.conversations.length > 0
+        ) {
+          setActiveId(parsed.snapshot.conversations[0].id);
+        }
+        const { counts } = parsed;
+        const message = `Imported ${counts.conversations} chat${counts.conversations === 1 ? '' : 's'}, ${counts.customPrompts} prompt${counts.customPrompts === 1 ? '' : 's'}, and ${counts.customSkills} custom skill${counts.customSkills === 1 ? '' : 's'}.`;
+        const res = { ok: true, message };
+        setBackupNotice(res);
+        return res;
+      } catch {
+        const res = {
+          ok: false,
+          message: 'Could not read the selected backup file.',
+        };
+        setBackupNotice(res);
+        return res;
+      }
+    },
+    [
+      activeConversation,
+      applyMergedSnapshot,
+      conversations,
+      customPrompts,
+      customSkills,
+      installedSkillIds,
+    ]
+  );
+
   const handlePushSync = useCallback(
     async (configOverride?: CpanelSyncConfig) => {
       if (!authSession) return;
@@ -940,30 +1101,146 @@ export default function App() {
     [activeConversation, updateConversation]
   );
 
+  const activeModel = useMemo(
+    () =>
+      activeConversation
+        ? models.find((m) => m.id === activeConversation.modelId)
+        : undefined,
+    [activeConversation, models]
+  );
+
+  const activeModelCapabilities = useMemo(
+    () =>
+      resolveModelCapabilities(
+        activeModel ?? activeConversation?.modelId,
+        undefined,
+        activeConversation ? modelOverrides[activeConversation.modelId] : undefined
+      ),
+    [activeConversation, activeModel, modelOverrides]
+  );
+
+  useEffect(() => {
+    if (!activeConversation) return;
+    if (
+      activeModelCapabilities.reasoningMode === 'always' &&
+      !activeConversation.extendedThinking
+    ) {
+      updateConversation(activeConversation.id, (c) => ({
+        ...c,
+        extendedThinking: true,
+        maxTokens: Math.max(c.maxTokens, 4096),
+      }));
+    } else if (
+      activeModelCapabilities.reasoningMode === 'none' &&
+      activeConversation.extendedThinking
+    ) {
+      updateConversation(activeConversation.id, (c) => ({
+        ...c,
+        extendedThinking: false,
+      }));
+    }
+  }, [activeConversation, activeModelCapabilities.reasoningMode, updateConversation]);
+
+  useEffect(() => {
+    if (!modelSwitchNotice) return;
+    const timer = window.setTimeout(() => setModelSwitchNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [modelSwitchNotice]);
+
+  const handleChangeModel = useCallback(
+    (nextModelId: string) => {
+      if (!activeConversation || nextModelId === activeConversation.modelId) return;
+      const targetModel = models.find((m) => m.id === nextModelId);
+      const patch = computeModelSwitchPatch(
+        activeConversation,
+        targetModel ?? nextModelId,
+        modelOverrides[nextModelId]
+      );
+      updateConversation(activeConversation.id, (c) => ({
+        ...c,
+        modelId: nextModelId,
+        extendedThinking: patch.extendedThinking,
+        maxTokens: patch.maxTokens,
+      }));
+      setModelSwitchNotice(`${targetModel?.name || nextModelId} · ${patch.summary}`);
+    },
+    [activeConversation, modelOverrides, models, updateConversation]
+  );
+
+  const handleUpdateModelOverride = useCallback(
+    (targetModelId: string, nextOverride: ModelCapabilityOverride | null) => {
+      setModelOverrides((prev) => {
+        const next = { ...prev };
+        if (
+          !nextOverride ||
+          (nextOverride.supportsReasoning === undefined &&
+            nextOverride.supportsVision === undefined)
+        ) {
+          delete next[targetModelId];
+        } else {
+          next[targetModelId] = nextOverride;
+        }
+        saveModelCapabilityOverrides(next);
+        return next;
+      });
+      if (activeConversation && activeConversation.modelId === targetModelId) {
+        const targetModel = models.find((m) => m.id === targetModelId);
+        const patch = computeModelSwitchPatch(
+          activeConversation,
+          targetModel ?? targetModelId,
+          nextOverride ?? undefined
+        );
+        updateConversation(activeConversation.id, (c) => ({
+          ...c,
+          extendedThinking: patch.extendedThinking,
+          maxTokens: patch.maxTokens,
+        }));
+      }
+    },
+    [activeConversation, models, updateConversation]
+  );
+
+  const handleToggleThinking = useCallback(() => {
+    if (!activeConversation) return;
+    if (activeModelCapabilities.reasoningMode !== 'toggle') return;
+    updateConversation(activeConversation.id, (c) => {
+      const nextThinking = !c.extendedThinking;
+      return {
+        ...c,
+        extendedThinking: nextThinking,
+        maxTokens: nextThinking ? Math.max(c.maxTokens, 4096) : c.maxTokens,
+      };
+    });
+  }, [activeConversation, activeModelCapabilities.reasoningMode, updateConversation]);
+
   const handleChangeEffortLevel = useCallback(
     (effortLevel: EffortLevel) => {
       if (!activeConversation) return;
       const preset = EFFORT_LEVELS.find((e) => e.id === effortLevel);
+      const reasoningMode = activeModelCapabilities.reasoningMode;
       updateConversation(activeConversation.id, (c) => ({
         ...c,
         effortLevel,
         maxTokens: preset ? preset.recommendedMaxTokens : c.maxTokens,
         temperature: preset ? preset.recommendedTemperature : c.temperature,
         extendedThinking:
-          effortLevel === 'high' || effortLevel === 'max'
+          reasoningMode === 'always'
+            ? true
+            : reasoningMode === 'none'
+            ? false
+            : effortLevel === 'high' || effortLevel === 'max'
             ? true
             : effortLevel === 'low'
             ? false
             : c.extendedThinking,
       }));
     },
-    [activeConversation, updateConversation]
+    [activeConversation, activeModelCapabilities.reasoningMode, updateConversation]
   );
 
   if (!activeConversation) return null;
 
   const isEmpty = activeConversation.messages.length === 0;
-  const activeModel = models.find((m) => m.id === activeConversation.modelId);
   const activeAiMode = AI_MODES.find(
     (m) => m.id === (activeConversation.aiMode || 'standard')
   );
@@ -1008,6 +1285,8 @@ export default function App() {
         onOpenAppwriteSettings={() => setAppwriteModalOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenAccount={() => setAccountModalOpen(true)}
+        onExportBackup={handleExportWorkspaceBackup}
+        onImportBackup={handleImportWorkspaceBackup}
       />
 
       {/* Main Workspace */}
@@ -1041,14 +1320,34 @@ export default function App() {
                   {isEmpty ? 'New chat' : activeConversation.title}
                 </span>
                 {activeModel && (
-                  <span className="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400/90 whitespace-nowrap">
-                    · {activeModel.name}
+                  <span className="hidden items-center gap-1.5 text-xs text-zinc-500 sm:inline-flex dark:text-zinc-400/90 whitespace-nowrap">
+                    <span>· {activeModel.name}</span>
+                    {activeModelCapabilities.supportsReasoning && (
+                      <span
+                        title={
+                          activeModelCapabilities.reasoningMode === 'always'
+                            ? 'Reasoning always enabled'
+                            : 'Supports toggleable reasoning'
+                        }
+                        className="inline-flex items-center text-emerald-600 dark:text-emerald-400"
+                      >
+                        <Brain className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    )}
+                    {activeModelCapabilities.supportsVision && (
+                      <span
+                        title="Supports vision / image input"
+                        className="inline-flex items-center text-sky-600 dark:text-sky-400"
+                      >
+                        <Eye className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    )}
                     {activeAiMode && activeAiMode.id !== 'standard'
-                      ? ` · ${activeAiMode.shortLabel}`
-                      : ''}
+                      ? <span>· {activeAiMode.shortLabel}</span>
+                      : null}
                     {activeEffort && activeEffort.id !== 'medium'
-                      ? ` · ${activeEffort.name} effort`
-                      : ''}
+                      ? <span>· {activeEffort.name} effort</span>
+                      : null}
                   </span>
                 )}
               </div>
@@ -1071,6 +1370,8 @@ export default function App() {
                   })}
                 />
               )}
+
+              <PWAInstallButton />
 
               <button
                 type="button"
@@ -1136,6 +1437,34 @@ export default function App() {
             </div>
           )}
 
+          {backupNotice && (
+            <div
+              role={backupNotice.ok ? 'status' : 'alert'}
+              className={`flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-xs ${
+                backupNotice.ok
+                  ? 'border-emerald-200 bg-emerald-50/90 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/35 dark:text-emerald-200'
+                  : 'border-red-200 bg-red-50/90 text-red-900 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-200'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {backupNotice.ok ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                )}
+                <span className="truncate">{backupNotice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBackupNotice(null)}
+                aria-label="Dismiss backup notice"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-75 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Chat Viewport */}
           {isEmpty ? (
             <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10">
@@ -1166,12 +1495,13 @@ export default function App() {
                   centered
                   prefillPrompt={prefillPrompt}
                   onConsumedPrefill={() => setPrefillPrompt(undefined)}
-                  onChangeModel={(modelId) =>
-                    updateConversation(activeConversation.id, (c) => ({
-                      ...c,
-                      modelId,
-                    }))
-                  }
+                  modelCapabilities={activeModelCapabilities}
+                  modelOverride={modelOverrides[activeConversation.modelId]}
+                  modelOverrides={modelOverrides}
+                  modelNotice={modelSwitchNotice}
+                  onDismissModelNotice={() => setModelSwitchNotice(null)}
+                  onChangeModelOverride={handleUpdateModelOverride}
+                  onChangeModel={handleChangeModel}
                   onChangeStyle={(styleId) =>
                     updateConversation(activeConversation.id, (c) => ({
                       ...c,
@@ -1180,12 +1510,7 @@ export default function App() {
                   }
                   onChangeAiMode={handleChangeAiMode}
                   onChangeEffortLevel={handleChangeEffortLevel}
-                  onToggleThinking={() =>
-                    updateConversation(activeConversation.id, (c) => ({
-                      ...c,
-                      extendedThinking: !c.extendedThinking,
-                    }))
-                  }
+                  onToggleThinking={handleToggleThinking}
                   onToggleActiveSkill={handleToggleActiveSkill}
                   onClearActiveSkills={handleClearActiveSkills}
                   onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
@@ -1264,12 +1589,13 @@ export default function App() {
                     isRefreshingModels={isRefreshingModels}
                     prefillPrompt={prefillPrompt}
                     onConsumedPrefill={() => setPrefillPrompt(undefined)}
-                    onChangeModel={(modelId) =>
-                      updateConversation(activeConversation.id, (c) => ({
-                        ...c,
-                        modelId,
-                      }))
-                    }
+                    modelCapabilities={activeModelCapabilities}
+                    modelOverride={modelOverrides[activeConversation.modelId]}
+                    modelOverrides={modelOverrides}
+                    modelNotice={modelSwitchNotice}
+                    onDismissModelNotice={() => setModelSwitchNotice(null)}
+                    onChangeModelOverride={handleUpdateModelOverride}
+                    onChangeModel={handleChangeModel}
                     onChangeStyle={(styleId) =>
                       updateConversation(activeConversation.id, (c) => ({
                         ...c,
@@ -1278,12 +1604,7 @@ export default function App() {
                     }
                     onChangeAiMode={handleChangeAiMode}
                     onChangeEffortLevel={handleChangeEffortLevel}
-                    onToggleThinking={() =>
-                      updateConversation(activeConversation.id, (c) => ({
-                        ...c,
-                        extendedThinking: !c.extendedThinking,
-                      }))
-                    }
+                    onToggleThinking={handleToggleThinking}
                     onToggleActiveSkill={handleToggleActiveSkill}
                     onClearActiveSkills={handleClearActiveSkills}
                     onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
@@ -1369,9 +1690,13 @@ export default function App() {
         onUpdateSyncConfig={handleUpdateSyncConfig}
         onPushSync={handlePushSync}
         onPullSync={handlePullSync}
+        onExportBackup={handleExportWorkspaceBackup}
+        onImportBackup={handleImportWorkspaceBackup}
         onSignOut={handleSignOut}
         onClose={() => setAccountModalOpen(false)}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }

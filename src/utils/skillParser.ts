@@ -167,6 +167,8 @@ export interface CombinedPromptOptions {
   aiModeInstruction?: string;
   effortLabel?: string;
   effortInstruction?: string;
+  /** Optional model-specific thinking toggle directive (e.g. "detailed thinking on" or "/think"). */
+  reasoningDirective?: string;
 }
 
 /**
@@ -181,6 +183,9 @@ export function buildCombinedSystemPrompt(
 ): string {
   const parts: string[] = [];
 
+  if (options.reasoningDirective?.trim()) {
+    parts.push(options.reasoningDirective.trim());
+  }
   if (baseSystemPrompt.trim()) {
     parts.push(baseSystemPrompt.trim());
   }

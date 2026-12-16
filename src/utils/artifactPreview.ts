@@ -23,7 +23,7 @@ export interface SvgDimensions {
   height: number;
 }
 
-function escapeClosingTag(code: string, tag: 'script' | 'style'): string {
+export function escapeClosingTag(code: string, tag: 'script' | 'style'): string {
   const re = new RegExp(`</${tag}`, 'gi');
   return code.replace(re, `<\\/${tag}`);
 }
@@ -70,7 +70,7 @@ function stripRelativeExternalAssetTags(
  * 3. Prevents link clicks from wiping the preview frame (still allows #anchor scrolling).
  * 4. Optionally reports content height via ResizeObserver for compact inline chat previews.
  */
-function buildSandboxRuntimeScript(instanceId: string, reportHeight: boolean): string {
+export function buildSandboxRuntimeScript(instanceId: string, reportHeight: boolean): string {
   const safeId = JSON.stringify(instanceId || 'preview');
   const shouldReport = reportHeight ? 'true' : 'false';
   return `<script>

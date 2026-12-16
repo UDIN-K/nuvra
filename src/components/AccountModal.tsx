@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
   Copy,
   Database,
+  Download,
   LogOut,
   RefreshCw,
   Shield,
+  Upload,
   User,
   X,
 } from 'lucide-react';
@@ -42,6 +44,8 @@ interface AccountModalProps {
   onUpdateSyncConfig: (config: CpanelSyncConfig) => void;
   onPushSync: (configOverride?: CpanelSyncConfig) => Promise<void>;
   onPullSync: (configOverride?: CpanelSyncConfig) => Promise<void>;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
   onSignOut: () => Promise<void>;
   onClose: () => void;
 }
@@ -56,6 +60,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onUpdateSyncConfig,
   onPushSync,
   onPullSync,
+  onExportBackup,
+  onImportBackup,
   onSignOut,
   onClose,
 }) => {
@@ -92,6 +98,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   } | null>(null);
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [copiedBlock, setCopiedBlock] = useState<'spec' | 'sql' | null>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen && session) {
@@ -672,6 +679,56 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 >
                   Pull &amp; merge
                 </button>
+              </div>
+
+              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      Local JSON Backup
+                    </div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Download or merge chats, custom prompts, and skills (excludes secrets and image blobs).
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      ref={backupInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const res = await onImportBackup(file);
+                        setSyncFeedback(res);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportBackup();
+                        setSyncFeedback({
+                          ok: true,
+                          message: 'Workspace backup exported as JSON.',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Export JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => backupInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Import JSON</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}

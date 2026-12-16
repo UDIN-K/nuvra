@@ -1,17 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUp,
   Blocks,
   Brain,
   Check,
   ChevronDown,
   Cpu,
+  Eye,
   Feather,
   FileText,
   Gauge,
+  ImagePlus,
   Loader2,
+  Lock,
+  Mic,
+  MicOff,
   Paperclip,
   RefreshCw,
+  ScanText,
   SlidersHorizontal,
   Square,
   X,
@@ -22,6 +29,8 @@ import type {
   AttachmentFile,
   EffortLevel,
   HermesSkill,
+  ModelCapabilityOverride,
+  ModelCapabilityOverrides,
   NvidiaModel,
   ResponseStyleId,
 } from '../types/chat';
@@ -31,10 +40,19 @@ import {
   MAX_TEXT_FILE_BYTES,
 } from '../utils/documentHelpers';
 import { extractDocumentAttachment } from '../utils/documentParser';
+import {
+  pickRecommendedVisionModel,
+  resolveModelCapabilities,
+  type ResolvedModelCapabilities,
+} from '../utils/modelCapabilities';
 
 interface ChatComposerProps {
   modelId: string;
   models: NvidiaModel[];
+  modelCapabilities: ResolvedModelCapabilities;
+  modelOverride?: ModelCapabilityOverride;
+  modelOverrides?: ModelCapabilityOverrides;
+  modelNotice?: string | null;
   styleId: ResponseStyleId;
   aiMode: AiModeId;
   effortLevel: EffortLevel;
@@ -49,6 +67,11 @@ interface ChatComposerProps {
   centered?: boolean;
   prefillPrompt?: string;
   onConsumedPrefill?: () => void;
+  onDismissModelNotice?: () => void;
+  onChangeModelOverride?: (
+    modelId: string,
+    override: ModelCapabilityOverride | null
+  ) => void;
   onChangeModel: (modelId: string) => void;
   onChangeStyle: (styleId: ResponseStyleId) => void;
   onChangeAiMode: (mode: AiModeId) => void;
@@ -67,9 +90,17 @@ interface ChatComposerProps {
   onStop: () => void;
 }
 
+const BASE_FILE_ACCEPT =
+  '.pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.css,.html,.csv,.sql,.svg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const IMAGE_FILE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
+
 export const ChatComposer: React.FC<ChatComposerProps> = ({
   modelId,
   models,
+  modelCapabilities,
+  modelOverride,
+  modelOverrides,
+  modelNotice,
   styleId,
   aiMode,
   effortLevel,
@@ -84,6 +115,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   centered = false,
   prefillPrompt,
   onConsumedPrefill,
+  onDismissModelNotice,
+  onChangeModelOverride,
   onChangeModel,
   onChangeStyle,
   onChangeAiMode,
@@ -103,14 +136,23 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     'none' | 'model' | 'style' | 'mode' | 'effort' | 'params' | 'skills'
   >('none');
   const [modelSearch, setModelSearch] = useState('');
+  const [modelFilter, setModelFilter] = useState<'all' | 'reasoning' | 'vision'>('all');
+  const [editingCapabilities, setEditingCapabilities] = useState(false);
   const [skillSearch, setSkillSearch] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
+  const [processingStatus, setProcessingStatus] = useState<string | null>(null);
+  const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const isVoiceSupported = Boolean(getSpeechRecognitionCtor());
 
   useEffect(() => {
     if (prefillPrompt) {
@@ -157,7 +199,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         const docFormat = isSupportedDocumentFile(file.name, file.type);
         if (docFormat) {
           try {
-            const extracted = await extractDocumentAttachment(file);
+            setProcessingStatus(`Reading ${file.name}…`);
+            const extracted = await extractDocumentAttachment(file, {
+              ocrLang: 'eng+ind',
+              onProgress: (status) => setProcessingStatus(`${file.name}: ${status}`),
+            });
             loaded.push({
               id: generateId('att'),
               name: file.name,
@@ -223,6 +269,68 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       }
     } finally {
       setIsReadingFiles(false);
+      setProcessingStatus(null);
+    }
+  };
+
+  const runImageOcr = async (targets: AttachmentFile[], replaceOriginal: boolean) => {
+    const valid = targets.filter((t) => t.kind === 'image' && t.dataUrl);
+    if (valid.length === 0 || isReadingFiles) return;
+    setIsReadingFiles(true);
+    setFileError(null);
+    const errors: string[] = [];
+
+    try {
+      const { recognizeImageText } = await import('../utils/ocrHelper');
+      for (const target of valid) {
+        setOcrBusyId(target.id);
+        setProcessingStatus(`Scanning ${target.name}…`);
+        try {
+          const extracted = await recognizeImageText(target.dataUrl as string, {
+            lang: 'eng+ind',
+            label: `OCR ${target.name}`,
+            onProgress: (status) => setProcessingStatus(status),
+          });
+          if (!extracted) {
+            errors.push(`No readable text detected in ${target.name}.`);
+            continue;
+          }
+          const words = extracted.split(/\s+/).filter(Boolean).length;
+          const ocrAttachment: AttachmentFile = {
+            id: replaceOriginal ? target.id : generateId('att'),
+            name: replaceOriginal
+              ? target.name
+              : `${target.name.replace(/\.[^.]+$/, '')}-ocr.txt`,
+            size: extracted.length,
+            mimeType: 'text/plain',
+            kind: 'document',
+            content: extracted,
+            meta: `IMG · OCR · ${words}w`,
+          };
+          setAttachments((prev) => {
+            if (replaceOriginal) {
+              return prev.map((item) => (item.id === target.id ? ocrAttachment : item));
+            }
+            if (prev.length >= 4) {
+              return prev.map((item) => (item.id === target.id ? ocrAttachment : item));
+            }
+            return [...prev, ocrAttachment];
+          });
+        } catch (err) {
+          errors.push(
+            err instanceof Error
+              ? `OCR failed for ${target.name}: ${err.message}`
+              : `OCR failed for ${target.name}.`
+          );
+        }
+      }
+      if (errors.length > 0) {
+        setFileError(errors.join(' '));
+      }
+    } finally {
+      setOcrBusyId(null);
+      setIsReadingFiles(false);
+      setProcessingStatus(null);
     }
   };
 
@@ -239,9 +347,126 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     await processFiles(files);
   };
 
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        // Ignore cleanup errors
+      }
+      recognitionRef.current = null;
+    };
+  }, []);
+
+  const stopVoiceInput = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    recognitionRef.current = null;
+    setIsListening(false);
+    setInterimTranscript('');
+  };
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      stopVoiceInput();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    setFileError(null);
+    const recognition = new Ctor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang =
+      styleId === 'indonesian'
+        ? 'id-ID'
+        : typeof navigator !== 'undefined' && navigator.language
+        ? navigator.language
+        : 'en-US';
+
+    recognition.onresult = (event) => {
+      let finalChunk = '';
+      let interimChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const piece = res[0]?.transcript || '';
+        if (res.isFinal) {
+          finalChunk += piece;
+        } else {
+          interimChunk += piece;
+        }
+      }
+      if (finalChunk.trim()) {
+        setText((prev) => {
+          const needsSpace = prev.length > 0 && !/\s$/.test(prev);
+          return `${prev}${needsSpace ? ' ' : ''}${finalChunk.trim()}`;
+        });
+      }
+      setInterimTranscript(interimChunk.trim());
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setFileError('Microphone permission was denied. Allow mic access in your browser settings.');
+      } else if (event.error === 'audio-capture') {
+        setFileError('No microphone was detected on this device.');
+      }
+      recognitionRef.current = null;
+      setIsListening(false);
+      setInterimTranscript('');
+    };
+
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setInterimTranscript('');
+    };
+
+    try {
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setFileError('Could not start voice input in this browser window.');
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const pastedFiles: File[] = [];
+
+    if (dt.items && dt.items.length > 0) {
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) pastedFiles.push(normalizePastedFile(f));
+        }
+      }
+    } else if (dt.files && dt.files.length > 0) {
+      for (const f of Array.from(dt.files)) {
+        pastedFiles.push(normalizePastedFile(f));
+      }
+    }
+
+    if (pastedFiles.length > 0) {
+      if (!dt.getData('text/plain')) {
+        e.preventDefault();
+      }
+      void processFiles(pastedFiles);
+    }
+  };
+
   const handleSubmit = () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || isGenerating || isReadingFiles) return;
+    if (isListening) stopVoiceInput();
     onSend(trimmed, attachments);
     setText('');
     setAttachments([]);
@@ -267,16 +492,60 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const activeEffort =
     EFFORT_LEVELS.find((e) => e.id === effortLevel) || EFFORT_LEVELS[1];
 
+  const modelsWithCaps = useMemo(
+    () =>
+      models.map((m) => ({
+        model: m,
+        caps: resolveModelCapabilities(m, undefined, modelOverrides?.[m.id]),
+      })),
+    [models, modelOverrides]
+  );
+
+  const capabilityCounts = useMemo(() => {
+    let reasoning = 0;
+    let vision = 0;
+    for (const entry of modelsWithCaps) {
+      if (entry.caps.supportsReasoning) reasoning += 1;
+      if (entry.caps.supportsVision) vision += 1;
+    }
+    return { reasoning, vision };
+  }, [modelsWithCaps]);
+
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
-    if (!q) return models;
-    return models.filter(
-      (m) =>
+    return modelsWithCaps.filter(({ model: m, caps }) => {
+      if (modelFilter === 'reasoning' && !caps.supportsReasoning) return false;
+      if (modelFilter === 'vision' && !caps.supportsVision) return false;
+      if (!q) return true;
+      if (
         m.name.toLowerCase().includes(q) ||
         m.id.toLowerCase().includes(q) ||
         m.provider.toLowerCase().includes(q)
-    );
-  }, [models, modelSearch]);
+      ) {
+        return true;
+      }
+      if (caps.supportsReasoning && (q === 'reason' || q.includes('reasoning') || q.includes('think'))) {
+        return true;
+      }
+      if (
+        caps.supportsVision &&
+        (q === 'vision' || q === 'vlm' || q.includes('image') || q.includes('multimodal'))
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [modelsWithCaps, modelFilter, modelSearch]);
+
+  const hasImageAttachment = attachments.some((a) => a.kind === 'image');
+  const hasUnsupportedImage = hasImageAttachment && !modelCapabilities.supportsVision;
+  const recommendedVisionModel = useMemo(
+    () =>
+      hasUnsupportedImage
+        ? pickRecommendedVisionModel(models, modelId, modelOverrides)
+        : undefined,
+    [hasUnsupportedImage, modelId, modelOverrides, models]
+  );
 
   const activeSkills = useMemo(
     () => installedSkills.filter((s) => activeSkillIds.includes(s.id)),
@@ -401,8 +670,97 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   <option value={2048}>2048</option>
                   <option value={4096}>4096</option>
                   <option value={8192}>8192</option>
+                  <option value={16384}>16384</option>
                 </select>
               </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium text-zinc-600 dark:text-zinc-400">
+                  Capabilities ·{' '}
+                  <span className="font-normal text-zinc-500 dark:text-zinc-500">
+                    {modelCapabilities.hasOverride
+                      ? 'custom'
+                      : modelCapabilities.capabilitySource === 'metadata'
+                      ? 'from API'
+                      : modelCapabilities.capabilitySource === 'catalog'
+                      ? 'catalog'
+                      : 'auto-detected'}
+                  </span>
+                </span>
+                {onChangeModelOverride && (
+                  <div className="flex items-center gap-2">
+                    {modelCapabilities.hasOverride && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeModelOverride(modelId, null)}
+                        className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingCapabilities((v) => !v)}
+                      className="text-[11px] font-medium text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+                    >
+                      {editingCapabilities ? 'Done' : 'Override'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {editingCapabilities && onChangeModelOverride ? (
+                <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-zinc-700 dark:text-zinc-300">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={modelCapabilities.supportsReasoning}
+                      onChange={(e) =>
+                        onChangeModelOverride(modelId, {
+                          ...modelOverride,
+                          supportsReasoning: e.target.checked,
+                        })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-emerald-600"
+                    />
+                    <span>Reasoning / thinking</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={modelCapabilities.supportsVision}
+                      onChange={(e) =>
+                        onChangeModelOverride(modelId, {
+                          ...modelOverride,
+                          supportsVision: e.target.checked,
+                        })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-emerald-600"
+                    />
+                    <span>Vision (image input)</span>
+                  </label>
+                </div>
+              ) : (
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1">
+                    <Brain className="h-3 w-3" aria-hidden="true" />
+                    {modelCapabilities.reasoningMode === 'always'
+                      ? 'Reasoning: always on'
+                      : modelCapabilities.reasoningMode === 'toggle'
+                      ? 'Reasoning: toggleable'
+                      : 'Reasoning: off'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="h-3 w-3" aria-hidden="true" />
+                    {modelCapabilities.supportsVision
+                      ? 'Vision: supported'
+                      : 'Vision: text only'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -457,13 +815,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       {openMenu === 'effort' && (
         <div
           role="dialog"
-          aria-label="Choose reasoning effort level"
+          aria-label={
+            modelCapabilities.supportsReasoning
+              ? 'Choose reasoning effort level'
+              : 'Choose output depth level'
+          }
           className={`absolute left-0 z-30 max-h-72 w-76 max-w-[92vw] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            Reasoning effort
+            {modelCapabilities.supportsReasoning ? 'Reasoning effort' : 'Output depth'}
           </div>
           <div className="space-y-0.5">
             {EFFORT_LEVELS.map((lvl) => {
@@ -501,7 +863,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             })}
           </div>
           <div className="mt-1.5 border-t border-zinc-200 px-2.5 pt-2 pb-1 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-            Scales token budget, temperature, and multi-pass reasoning.
+            {modelCapabilities.supportsReasoning
+              ? 'Scales token budget, temperature, and reasoning depth.'
+              : 'Scales token budget and temperature for this model.'}
           </div>
         </div>
       )}
@@ -655,52 +1019,110 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           }`}
         >
           {models.length > 6 && (
-            <div className="p-1 pb-2">
+            <div className="p-1 pb-1.5">
               <input
                 type="search"
                 value={modelSearch}
                 onChange={(e) => setModelSearch(e.target.value)}
-                placeholder="Filter models..."
+                placeholder="Filter models, vision, reasoning..."
                 aria-label="Filter models"
                 className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
             </div>
           )}
 
+          {(capabilityCounts.reasoning > 0 || capabilityCounts.vision > 0) && (
+            <div
+              role="tablist"
+              aria-label="Filter models by capability"
+              className="mb-1.5 flex items-center gap-1 px-1"
+            >
+              {(
+                [
+                  { id: 'all', label: `All (${models.length})` },
+                  { id: 'reasoning', label: `Reasoning (${capabilityCounts.reasoning})` },
+                  { id: 'vision', label: `Vision (${capabilityCounts.vision})` },
+                ] as const
+              ).map((tab) => {
+                const selected = modelFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setModelFilter(tab.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      selected
+                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                        : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="max-h-64 space-y-0.5 overflow-y-auto">
-            {filteredModels.map((m) => {
-              const active = m.id === modelId;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    onChangeModel(m.id);
-                    setOpenMenu('none');
-                  }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                    active
-                      ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
-                      : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold">
-                      <span className="truncate">{m.name}</span>
-                      <span className="font-normal text-[11px] text-zinc-400 shrink-0">
-                        · {m.contextWindow}
-                      </span>
+            {filteredModels.length === 0 ? (
+              <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                No matching models.
+              </div>
+            ) : (
+              filteredModels.map(({ model: m, caps }) => {
+                const active = m.id === modelId;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeModel(m.id);
+                      setOpenMenu('none');
+                    }}
+                    className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                      active
+                        ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
+                        : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span className="truncate">{m.name}</span>
+                        <span className="font-normal text-[11px] text-zinc-400 shrink-0">
+                          · {m.contextWindow}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {m.description}
+                      </div>
+                      {(caps.supportsReasoning || caps.supportsVision) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {caps.supportsReasoning && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/55 dark:text-emerald-300">
+                              <Brain className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>
+                                {caps.reasoningMode === 'always' ? 'Reasoning' : 'Thinking'}
+                              </span>
+                            </span>
+                          )}
+                          {caps.supportsVision && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/55 dark:text-sky-300">
+                              <Eye className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span>Vision</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {m.description}
-                    </div>
-                  </div>
-                  {active && (
-                    <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  )}
-                </button>
-              );
-            })}
+                    {active && (
+                      <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {onRefreshModels && (
@@ -784,13 +1206,34 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     {file.meta}
                   </span>
                 )}
+                {file.kind === 'image' && file.dataUrl && (
+                  <button
+                    type="button"
+                    disabled={isReadingFiles}
+                    onClick={() => void runImageOcr([file], !modelCapabilities.supportsVision)}
+                    aria-label={`Extract text from ${file.name} using OCR`}
+                    title={
+                      modelCapabilities.supportsVision
+                        ? 'Extract text from image (OCR)'
+                        : 'Convert image to extracted text (OCR) for this model'
+                    }
+                    className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-zinc-200/70 hover:text-emerald-700 disabled:opacity-50 dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                  >
+                    {ocrBusyId === file.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <ScanText className="h-3 w-3" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
+                  disabled={ocrBusyId === file.id}
                   onClick={() =>
                     setAttachments((prev) => prev.filter((a) => a.id !== file.id))
                   }
                   aria-label={`Remove ${file.name}`}
-                  className="ml-0.5 rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                  className="ml-0.5 rounded p-0.5 text-zinc-400 hover:text-zinc-700 disabled:opacity-50 dark:hover:text-zinc-200"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -801,8 +1244,82 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         {isReadingFiles && (
           <div className="mb-2 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
-            <span>Extracting document text locally…</span>
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">{processingStatus || 'Processing attachment locally…'}</span>
+          </div>
+        )}
+
+        {isListening && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-600 dark:bg-emerald-400" />
+              <span className="truncate">
+                {interimTranscript || 'Listening… speak now'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={stopVoiceInput}
+              className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+            >
+              Stop
+            </button>
+          </div>
+        )}
+
+        {hasUnsupportedImage && (
+          <div
+            role="status"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/85 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="truncate">
+                {activeModel?.name || modelId} does not support image input.
+              </span>
+            </span>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isReadingFiles}
+                onClick={() => void runImageOcr(attachments, true)}
+                className="inline-flex items-center gap-1 rounded-md bg-amber-900/10 px-2 py-1 text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-900/20 disabled:opacity-50 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25"
+              >
+                <ScanText className="h-3 w-3" />
+                <span>Extract text (OCR)</span>
+              </button>
+              {recommendedVisionModel && (
+                <button
+                  type="button"
+                  onClick={() => onChangeModel(recommendedVisionModel.id)}
+                  className="shrink-0 rounded-md bg-amber-900/10 px-2 py-1 text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-900/20 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25"
+                >
+                  Switch to {recommendedVisionModel.name}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!hasUnsupportedImage && modelNotice && (
+          <div
+            role="status"
+            className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50/90 px-3 py-1.5 text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="truncate">{modelNotice}</span>
+            </span>
+            {onDismissModelNotice && (
+              <button
+                type="button"
+                onClick={onDismissModelNotice}
+                aria-label="Dismiss model adjustment notice"
+                className="rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
         )}
 
@@ -829,28 +1346,51 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder="How can I help you today?"
           aria-label="Message prompt"
           className="max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
         />
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pt-1">
-          {/* Left Controls: Attach, Parameters, AI Mode, Effort, Style, Thinking, Skills */}
+          {/* Left Controls: Attach, Voice, Parameters, AI Mode, Effort, Style, Thinking, Skills */}
           <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
             <input
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.css,.html,.csv,.sql,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/png,image/jpeg,image/webp"
+              accept={
+                modelCapabilities.supportsVision
+                  ? `${BASE_FILE_ACCEPT},${IMAGE_FILE_ACCEPT}`
+                  : BASE_FILE_ACCEPT
+              }
               onChange={handleFileSelect}
               className="hidden"
             />
+            {modelCapabilities.supportsVision && (
+              <input
+                ref={imageInputRef}
+                type="file"
+                multiple
+                accept={IMAGE_FILE_ACCEPT}
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+            )}
             <button
               type="button"
               disabled={isReadingFiles}
               onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach PDF, Office document, text file, or image"
-              title="Attach PDF, DOCX, XLSX, PPTX, code, or image"
+              aria-label={
+                modelCapabilities.supportsVision
+                  ? 'Attach PDF, Office document, text file, or image'
+                  : 'Attach PDF, Office document, or text file'
+              }
+              title={
+                modelCapabilities.supportsVision
+                  ? 'Attach PDF, DOCX, XLSX, PPTX, code, or image (or paste with Ctrl+V)'
+                  : 'Attach PDF, DOCX, XLSX, PPTX, or code (switch to a Vision model for images)'
+              }
               className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
             >
               {isReadingFiles ? (
@@ -859,6 +1399,41 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <Paperclip className="h-4 w-4" />
               )}
             </button>
+
+            {modelCapabilities.supportsVision && (
+              <button
+                type="button"
+                disabled={isReadingFiles}
+                onClick={() => imageInputRef.current?.click()}
+                aria-label="Attach image for vision analysis"
+                title="Attach image for vision analysis (or paste with Ctrl+V)"
+                className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-950/50 dark:hover:text-sky-300 shrink-0"
+              >
+                <ImagePlus className="h-4 w-4" />
+              </button>
+            )}
+
+            {isVoiceSupported && (
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={toggleVoiceInput}
+                aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+                aria-pressed={isListening}
+                title={isListening ? 'Stop voice input' : 'Voice input (speech to text)'}
+                className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 shrink-0 ${
+                  isListening
+                    ? 'bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-950'
+                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                }`}
+              >
+                {isListening ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -900,9 +1475,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               onClick={() =>
                 setOpenMenu((m) => (m === 'effort' ? 'none' : 'effort'))
               }
-              aria-label={`Effort level: ${activeEffort.name}`}
+              aria-label={
+                modelCapabilities.supportsReasoning
+                  ? `Reasoning effort: ${activeEffort.name}`
+                  : `Output depth: ${activeEffort.name}`
+              }
               aria-expanded={openMenu === 'effort'}
-              title={`Reasoning effort: ${activeEffort.name}`}
+              title={
+                modelCapabilities.supportsReasoning
+                  ? `Reasoning effort: ${activeEffort.name}`
+                  : `Output depth: ${activeEffort.name}`
+              }
               className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 effortLevel !== 'medium' || openMenu === 'effort'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
@@ -930,21 +1513,43 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <span className="hidden sm:inline">{activeStyle.name}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onToggleThinking}
-              aria-pressed={extendedThinking}
-              aria-label="Toggle extended thinking"
-              title="Toggle extended thinking"
-              className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
-                extendedThinking
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-              }`}
-            >
-              <Brain className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Thinking</span>
-            </button>
+            {modelCapabilities.supportsReasoning && (
+              <button
+                type="button"
+                disabled={modelCapabilities.reasoningMode === 'always'}
+                onClick={onToggleThinking}
+                aria-pressed={
+                  modelCapabilities.reasoningMode === 'always' ? true : extendedThinking
+                }
+                aria-label={
+                  modelCapabilities.reasoningMode === 'always'
+                    ? `${activeModel?.name || modelId} always uses reasoning`
+                    : 'Toggle extended thinking'
+                }
+                title={
+                  modelCapabilities.reasoningMode === 'always'
+                    ? `${activeModel?.name || modelId} always uses reasoning mode`
+                    : extendedThinking
+                    ? 'Thinking enabled (click to disable)'
+                    : 'Thinking disabled (click to enable)'
+                }
+                className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                  modelCapabilities.reasoningMode === 'always'
+                    ? 'cursor-default bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : extendedThinking
+                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Brain className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {modelCapabilities.reasoningMode === 'always' ? 'Reasoning' : 'Thinking'}
+                </span>
+                {modelCapabilities.reasoningMode === 'always' && (
+                  <Lock className="hidden h-2.5 w-2.5 opacity-70 sm:inline shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -978,8 +1583,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               aria-label="Select NVIDIA NIM model"
               aria-expanded={openMenu === 'model'}
-              className="inline-flex h-8 max-w-[165px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
+              className="inline-flex h-8 max-w-[215px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
             >
+              {modelCapabilities.supportsReasoning && (
+                <Brain
+                  className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              {modelCapabilities.supportsVision && (
+                <Eye
+                  className="h-3 w-3 text-sky-600 dark:text-sky-400 shrink-0"
+                  aria-hidden="true"
+                />
+              )}
               <span className="truncate">{activeModel?.name || modelId}</span>
               <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
             </button>
@@ -1114,4 +1731,47 @@ async function compressImageToDataUrl(file: File): Promise<{
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+function normalizePastedFile(file: File): File {
+  if (!file.type.startsWith('image/')) return file;
+  if (file.name && !/^image\.[a-z0-9]+$/i.test(file.name)) return file;
+  const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') || 'png';
+  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+  try {
+    return new File([file], `screenshot-${stamp}.${ext}`, {
+      type: file.type,
+      lastModified: file.lastModified || Date.now(),
+    });
+  } catch {
+    return file;
+  }
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0?: { transcript?: string };
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }

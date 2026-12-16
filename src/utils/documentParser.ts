@@ -10,19 +10,28 @@ const MAX_PDF_PAGES = 100;
 const MAX_XLSX_SHEETS = 20;
 const MAX_XML_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB zip-bomb guard
 
+export interface ExtractDocumentOptions {
+  enableOcr?: boolean;
+  ocrLang?: string;
+  onProgress?: (status: string) => void;
+}
+
 export interface ExtractedDocumentResult {
   content: string;
   meta: string;
   format: DocumentFormat;
   truncated: boolean;
+  usedOcr?: boolean;
 }
 
 /**
  * Extracts readable text/tables from PDF, DOCX, XLSX, and PPTX files
  * entirely inside the browser via lazy-loaded libraries (no backend required).
+ * Automatically falls back to client-side OCR for scanned/image-only PDFs.
  */
 export async function extractDocumentAttachment(
-  file: File
+  file: File,
+  options: ExtractDocumentOptions = {}
 ): Promise<ExtractedDocumentResult> {
   const format = isSupportedDocumentFile(file.name, file.type);
   if (!format) {
@@ -34,11 +43,20 @@ export async function extractDocumentAttachment(
 
   let rawText = '';
   let meta = format.toUpperCase();
+  let usedOcr = false;
 
   if (format === 'pdf') {
-    const res = await extractPdfText(file);
+    const res = await extractPdfText(file, options);
     rawText = res.text;
-    meta = `PDF · ${res.pages}p`;
+    usedOcr = res.usedOcr;
+    if (res.usedOcr) {
+      meta =
+        res.ocrPages && res.ocrPages < res.pages
+          ? `PDF · OCR ${res.ocrPages}/${res.pages}p`
+          : `PDF · OCR · ${res.pages}p`;
+    } else {
+      meta = `PDF · ${res.pages}p`;
+    }
   } else if (format === 'docx') {
     const res = await extractDocxText(file);
     rawText = res.text;
@@ -57,7 +75,9 @@ export async function extractDocumentAttachment(
   if (!text) {
     if (format === 'pdf') {
       throw new Error(
-        `No selectable text found in ${file.name} (it may be a scanned image-only PDF).`
+        options.enableOcr === false
+          ? `No selectable text found in ${file.name} (it may be a scanned image-only PDF).`
+          : `No readable text found in ${file.name} (scanned OCR also found no text).`
       );
     }
     throw new Error(`No readable text found inside ${file.name}.`);
@@ -68,10 +88,14 @@ export async function extractDocumentAttachment(
     meta: truncated ? `${meta} (trimmed)` : meta,
     format,
     truncated,
+    usedOcr,
   };
 }
 
-async function extractPdfText(file: File): Promise<{ text: string; pages: number }> {
+async function extractPdfText(
+  file: File,
+  options: ExtractDocumentOptions
+): Promise<{ text: string; pages: number; usedOcr: boolean; ocrPages?: number }> {
   const [pdfjs, workerMod] = await Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
@@ -89,6 +113,8 @@ async function extractPdfText(file: File): Promise<{ text: string; pages: number
     const totalPages = pdf.numPages;
     const limit = Math.min(totalPages, MAX_PDF_PAGES);
     const pageSections: string[] = [];
+
+    let selectableChars = 0;
 
     for (let pageNum = 1; pageNum <= limit; pageNum += 1) {
       const page = await pdf.getPage(pageNum);
@@ -112,7 +138,37 @@ async function extractPdfText(file: File): Promise<{ text: string; pages: number
         .trim();
 
       if (pageText) {
+        selectableChars += pageText.replace(/\s+/g, '').length;
         pageSections.push(`--- Page ${pageNum} ---\n${pageText}`);
+      }
+    }
+
+    const avgCharsPerPage = limit > 0 ? selectableChars / limit : 0;
+    const looksScanned = limit > 0 && avgCharsPerPage < 15;
+
+    if (looksScanned && options.enableOcr !== false && typeof document !== 'undefined') {
+      try {
+        const { ocrPdfDocument } = await import('./ocrHelper');
+        const ocrResult = await ocrPdfDocument(pdf as never, totalPages, {
+          lang: options.ocrLang || 'eng+ind',
+          onProgress: options.onProgress,
+        });
+        if (ocrResult.text) {
+          await pdf.cleanup();
+          return {
+            text: ocrResult.text,
+            pages: totalPages,
+            usedOcr: true,
+            ocrPages: ocrResult.ocrPages,
+          };
+        }
+      } catch (err) {
+        if (selectableChars === 0) {
+          const reason = err instanceof Error ? err.message : 'OCR failed';
+          throw new Error(
+            `Could not run OCR on scanned PDF ${file.name}. (${reason})`
+          );
+        }
       }
     }
 
@@ -121,7 +177,7 @@ async function extractPdfText(file: File): Promise<{ text: string; pages: number
     }
 
     await pdf.cleanup();
-    return { text: pageSections.join('\n\n'), pages: totalPages };
+    return { text: pageSections.join('\n\n'), pages: totalPages, usedOcr: false };
   } finally {
     await loadingTask.destroy().catch(() => undefined);
   }
