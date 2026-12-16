@@ -1,0 +1,9 @@
+Nuvra Studio
+Copyright 2026 UDIN-K
+
+This product includes software originally developed by UDIN-K
+(https://github.com/UDIN-K/nuvra).
+
+Third-party skill catalog references and metadata under `src/data/skills/`
+remain credited to their respective authors and ecosystems (including
+Hermes Agent and NVIDIA) under their original upstream licenses.

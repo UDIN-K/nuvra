@@ -8,6 +8,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/network/members)
 [![GitHub Issues](https://img.shields.io/github/issues/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/issues)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-059669?style=flat-square&labelColor=18181b)](./LICENSE)
 ![React 19](https://img.shields.io/badge/React-19-059669?style=flat-square&logo=react&logoColor=white&labelColor=18181b)
 ![Top Language](https://img.shields.io/github/languages/top/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)
 ![Vite 8](https://img.shields.io/badge/Vite-8-059669?style=flat-square&logo=vite&logoColor=white&labelColor=18181b)
@@ -403,7 +404,7 @@ Contributions, bug reports, and new `SKILL.md` submissions are welcome!
 
 ## License
 
-See the repository's license settings for usage and distribution terms.
+Released under the [Apache License 2.0](./LICENSE) — see [NOTICE](./NOTICE) for required attribution details. Third-party skill references remain credited to their respective authors and ecosystems (such as Hermes Agent and NVIDIA) and are subject to their original upstream licenses.
 
 ---
 
