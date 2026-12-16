@@ -1,0 +1,11 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+backend/cpanel-php-api/config.php
+backend/cpanel-php-api/uploads/*
+!backend/cpanel-php-api/uploads/.htaccess

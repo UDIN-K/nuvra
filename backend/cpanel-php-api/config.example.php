@@ -1,0 +1,28 @@
+<?php
+// Copy this file to config.php in cPanel File Manager and fill in your MySQL credentials.
+// Never expose or commit your production config.php file.
+
+return [
+    'db_host' => 'localhost',
+    'db_name' => 'CHANGE_ME_CPANEL_DB_NAME',
+    'db_user' => 'CHANGE_ME_CPANEL_DB_USER',
+    'db_pass' => 'CHANGE_ME_CPANEL_DB_PASSWORD',
+    'db_charset' => 'utf8mb4',
+
+    // Explicit allowlist of frontend origins allowed to send Authorization headers.
+    // Never use '*' in production for authenticated endpoints.
+    'allowed_origins' => [
+        'https://yourdomain.com',
+        'https://www.yourdomain.com',
+    ],
+
+    // Session lifetime in seconds (default: 30 days)
+    'session_ttl_seconds' => 2592000,
+
+    // Max upload size in bytes (default: 10 MB)
+    'upload_max_bytes' => 10485760,
+
+    // Optional path outside public_html for storing uploaded files;
+    // defaults to __DIR__ . '/uploads' if left empty.
+    'upload_dir' => '',
+];

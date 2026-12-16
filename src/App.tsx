@@ -1,0 +1,1333 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Download,
+  LogIn,
+  Menu,
+  PanelLeft,
+  Server,
+} from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
+import { AppwriteModal } from './components/AppwriteModal';
+import { ArtifactPanel } from './components/ArtifactPanel';
+import { AuthModal } from './components/AuthModal';
+import { ChatComposer } from './components/ChatComposer';
+import { MessageItem } from './components/MessageItem';
+import { PromptLibraryModal } from './components/PromptLibraryModal';
+import { Sidebar } from './components/Sidebar';
+import { SkillLibraryModal } from './components/SkillLibraryModal';
+import { HERMES_MARKETPLACE_SKILLS } from './data/hermesSkills';
+import { AI_MODES, EFFORT_LEVELS, STARTER_PROMPTS } from './data/models';
+import {
+  fetchAvailableModels,
+  runChatCompletion,
+} from './services/appwriteClient';
+import {
+  getUserInitials,
+  logoutUser,
+  mergeWorkspaceSnapshots,
+  pullWorkspaceSync,
+  pushWorkspaceSync,
+} from './services/cpanelSyncClient';
+import type {
+  AiModeId,
+  AppwriteConfig,
+  ArtifactItem,
+  AttachmentFile,
+  AuthSession,
+  ChatMessage,
+  Conversation,
+  CpanelSyncConfig,
+  EffortLevel,
+  HermesSkill,
+  MessageVariant,
+  NvidiaModel,
+  PromptTemplate,
+  ResponseStyleId,
+  SyncStateStatus,
+} from './types/chat';
+import {
+  createConversation,
+  deriveChatTitle,
+  exportConversationToMarkdown,
+  generateId,
+  loadAppwriteConfig,
+  loadAuthSession,
+  loadCachedModels,
+  loadConversations,
+  loadCpanelSyncConfig,
+  loadCustomPrompts,
+  loadCustomSkills,
+  loadInstalledSkillIds,
+  saveAppwriteConfig,
+  saveAuthSession,
+  saveCachedModels,
+  saveConversations,
+  saveCpanelSyncConfig,
+  saveCustomPrompts,
+  saveCustomSkills,
+  saveInstalledSkillIds,
+  THEME_STORAGE_KEY,
+} from './utils/chatStorage';
+import { extractArtifacts, parseThinkTags } from './utils/messageParser';
+
+function getInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage error
+  }
+  return 'light';
+}
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const [conversations, setConversations] = useState<Conversation[]>(() => {
+    const loaded = loadConversations();
+    return loaded.length > 0 ? loaded : [createConversation()];
+  });
+  const [activeId, setActiveId] = useState<string>(() => {
+    const loaded = loadConversations();
+    return loaded[0]?.id || '';
+  });
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [appwriteConfig, setAppwriteConfig] = useState<AppwriteConfig>(loadAppwriteConfig);
+  const [models, setModels] = useState<NvidiaModel[]>(loadCachedModels);
+  const [customPrompts, setCustomPrompts] = useState<PromptTemplate[]>(loadCustomPrompts);
+  const [installedSkillIds, setInstalledSkillIds] = useState<string[]>(loadInstalledSkillIds);
+  const [customSkills, setCustomSkills] = useState<HermesSkill[]>(loadCustomSkills);
+  const [isRefreshingModels, setIsRefreshingModels] = useState(false);
+  const [appwriteModalOpen, setAppwriteModalOpen] = useState(false);
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [skillLibraryOpen, setSkillLibraryOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(loadAuthSession);
+  const [cpanelSyncConfig, setCpanelSyncConfig] =
+    useState<CpanelSyncConfig>(loadCpanelSyncConfig);
+  const [syncStatus, setSyncStatus] = useState<SyncStateStatus>(() =>
+    loadAuthSession() ? 'synced' : 'idle'
+  );
+  const [prefillPrompt, setPrefillPrompt] = useState<string | undefined>(undefined);
+  const [activeArtifact, setActiveArtifact] = useState<ArtifactItem | null>(null);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const syncTimerRef = useRef<number | null>(null);
+
+  const activeConversation = useMemo(() => {
+    return conversations.find((c) => c.id === activeId) || conversations[0];
+  }, [conversations, activeId]);
+
+  const allSkills = useMemo(
+    () => [...customSkills, ...HERMES_MARKETPLACE_SKILLS],
+    [customSkills]
+  );
+
+  const installedSkills = useMemo(
+    () => allSkills.filter((s) => installedSkillIds.includes(s.id)),
+    [allSkills, installedSkillIds]
+  );
+
+  const activeSkills = useMemo(() => {
+    const activeIds = activeConversation?.activeSkillIds || [];
+    return allSkills.filter((s) => activeIds.includes(s.id));
+  }, [allSkills, activeConversation?.activeSkillIds]);
+
+  useEffect(() => {
+    if (!activeId && activeConversation) {
+      setActiveId(activeConversation.id);
+    }
+  }, [activeId, activeConversation]);
+
+  useEffect(() => {
+    saveConversations(conversations);
+  }, [conversations]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage error
+    }
+  }, [theme]);
+
+  const scrollToBottom = useCallback(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, []);
+
+  const updateConversation = useCallback(
+    (convId: string, updater: (prev: Conversation) => Conversation) => {
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? updater(c) : c))
+      );
+    },
+    []
+  );
+
+  const handleNewChat = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setStreamingMessageId(null);
+    }
+    setActiveArtifact(null);
+
+    const existingEmpty = conversations.find((c) => c.messages.length === 0);
+    if (existingEmpty) {
+      setActiveId(existingEmpty.id);
+      return;
+    }
+
+    const fresh = createConversation({
+      modelId: activeConversation?.modelId,
+      styleId: activeConversation?.styleId || 'normal',
+      aiMode: activeConversation?.aiMode || 'standard',
+      effortLevel: activeConversation?.effortLevel || 'medium',
+      extendedThinking: activeConversation?.extendedThinking || false,
+      activeSkillIds: activeConversation?.activeSkillIds || [],
+    });
+    setConversations((prev) => [fresh, ...prev]);
+    setActiveId(fresh.id);
+  }, [
+    conversations,
+    activeConversation?.modelId,
+    activeConversation?.styleId,
+    activeConversation?.aiMode,
+    activeConversation?.effortLevel,
+    activeConversation?.extendedThinking,
+    activeConversation?.activeSkillIds,
+  ]);
+
+  const handleSelectConversation = useCallback((id: string) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setStreamingMessageId(null);
+    }
+    setActiveArtifact(null);
+    setActiveId(id);
+  }, []);
+
+  const handleDeleteConversation = useCallback(
+    (id: string) => {
+      setConversations((prev) => {
+        const remaining = prev.filter((c) => c.id !== id);
+        if (remaining.length === 0) {
+          const fresh = createConversation();
+          setActiveId(fresh.id);
+          return [fresh];
+        }
+        if (id === activeConversation?.id) {
+          setActiveId(remaining[0].id);
+          setActiveArtifact(null);
+        }
+        return remaining;
+      });
+    },
+    [activeConversation?.id]
+  );
+
+  const handleRenameConversation = useCallback(
+    (id: string, title: string) => {
+      updateConversation(id, (c) => ({ ...c, title }));
+    },
+    [updateConversation]
+  );
+
+  const handleTogglePinConversation = useCallback(
+    (id: string) => {
+      updateConversation(id, (c) => ({ ...c, pinned: !c.pinned }));
+    },
+    [updateConversation]
+  );
+
+  const executeCompletion = useCallback(
+    async (
+      convId: string,
+      historyForApi: ChatMessage[],
+      systemPrompt: string,
+      modelId: string,
+      temperature: number,
+      maxTokens: number,
+      styleId: ResponseStyleId,
+      aiMode: AiModeId,
+      effortLevel: EffortLevel,
+      extendedThinking: boolean,
+      skillsForRun: HermesSkill[],
+      existingAssistantToAppend?: ChatMessage
+    ) => {
+      const assistantMsgId = existingAssistantToAppend?.id || generateId('msg');
+      const startedAt = Date.now();
+
+      const priorVariants: MessageVariant[] = existingAssistantToAppend
+        ? existingAssistantToAppend.variants && existingAssistantToAppend.variants.length > 0
+          ? existingAssistantToAppend.variants
+          : [
+              {
+                content: existingAssistantToAppend.content,
+                reasoning: existingAssistantToAppend.reasoning,
+                modelId: existingAssistantToAppend.modelId,
+                durationMs: existingAssistantToAppend.durationMs,
+                isError: existingAssistantToAppend.isError,
+              },
+            ]
+        : [];
+
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        content: '',
+        reasoning: '',
+        modelId,
+        createdAt: startedAt,
+        sourceMode: appwriteConfig.mode,
+        variants: priorVariants.length > 0
+          ? [...priorVariants, { content: '', reasoning: '', modelId }]
+          : undefined,
+        activeVariantIndex: priorVariants.length > 0 ? priorVariants.length : undefined,
+      };
+
+      updateConversation(convId, (conv) => ({
+        ...conv,
+        messages: [...historyForApi, assistantPlaceholder],
+        updatedAt: Date.now(),
+      }));
+
+      setStreamingMessageId(assistantMsgId);
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setTimeout(scrollToBottom, 40);
+
+      try {
+        const result = await runChatCompletion(
+          appwriteConfig,
+          historyForApi,
+          systemPrompt,
+          modelId,
+          temperature,
+          maxTokens,
+          {
+            signal: controller.signal,
+            onDelta: (fullContent, fullReasoning) => {
+              updateConversation(convId, (conv) => ({
+                ...conv,
+                messages: conv.messages.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, content: fullContent, reasoning: fullReasoning }
+                    : m
+                ),
+              }));
+            },
+          },
+          { styleId, extendedThinking, activeSkills: skillsForRun, aiMode, effortLevel }
+        );
+
+        const durationMs = Date.now() - startedAt;
+        updateConversation(convId, (conv) => ({
+          ...conv,
+          updatedAt: Date.now(),
+          messages: conv.messages.map((m) => {
+            if (m.id !== assistantMsgId) return m;
+            const nextVariants = m.variants
+              ? m.variants.map((v, idx) =>
+                  idx === m.variants!.length - 1
+                    ? {
+                        content: result.content,
+                        reasoning: result.reasoning,
+                        modelId,
+                        durationMs,
+                      }
+                    : v
+                )
+              : undefined;
+            return {
+              ...m,
+              content: result.content,
+              reasoning: result.reasoning,
+              durationMs,
+              variants: nextVariants,
+            };
+          }),
+        }));
+
+        const parsedAnswer = parseThinkTags(result.content).answer;
+        const artifacts = extractArtifacts(parsedAnswer, assistantMsgId);
+        const firstPreviewable = artifacts.find((a) => a.previewable);
+        if (firstPreviewable && window.innerWidth >= 1024) {
+          setActiveArtifact(firstPreviewable);
+        }
+      } catch (err) {
+        const isAbort = (err as Error)?.name === 'AbortError';
+        const errText =
+          err instanceof Error
+            ? err.message
+            : 'Failed to reach Appwrite / NVIDIA NIM endpoint.';
+        const durationMs = Date.now() - startedAt;
+
+        updateConversation(convId, (conv) => ({
+          ...conv,
+          updatedAt: Date.now(),
+          messages: conv.messages.map((m) => {
+            if (m.id !== assistantMsgId) return m;
+            const content = isAbort ? m.content || 'Generation stopped.' : errText;
+            const isError = !isAbort;
+            const nextVariants = m.variants
+              ? m.variants.map((v, idx) =>
+                  idx === m.variants!.length - 1
+                    ? {
+                        content,
+                        reasoning: m.reasoning,
+                        modelId,
+                        durationMs,
+                        isError,
+                      }
+                    : v
+                )
+              : undefined;
+            return {
+              ...m,
+              content,
+              isError,
+              durationMs,
+              variants: nextVariants,
+            };
+          }),
+        }));
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        setStreamingMessageId(null);
+      }
+    },
+    [appwriteConfig, scrollToBottom, updateConversation]
+  );
+
+  const handleSend = useCallback(
+    (text: string, attachments: AttachmentFile[], overrideModelId?: string) => {
+      if (!activeConversation || streamingMessageId) return;
+
+      const effectiveModelId = overrideModelId || activeConversation.modelId;
+      const userMsg: ChatMessage = {
+        id: generateId('msg'),
+        role: 'user',
+        content: text,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        createdAt: Date.now(),
+      };
+
+      const isFirstMessage = activeConversation.messages.length === 0;
+      const nextTitle = isFirstMessage
+        ? deriveChatTitle(text || attachments[0]?.name || 'New chat')
+        : activeConversation.title;
+
+      const updatedHistory = [...activeConversation.messages, userMsg];
+
+      updateConversation(activeConversation.id, (conv) => ({
+        ...conv,
+        title: nextTitle,
+        modelId: effectiveModelId,
+        messages: updatedHistory,
+        updatedAt: Date.now(),
+      }));
+
+      void executeCompletion(
+        activeConversation.id,
+        updatedHistory,
+        activeConversation.systemPrompt,
+        effectiveModelId,
+        activeConversation.temperature,
+        activeConversation.maxTokens,
+        activeConversation.styleId || 'normal',
+        activeConversation.aiMode || 'standard',
+        activeConversation.effortLevel || 'medium',
+        Boolean(activeConversation.extendedThinking),
+        activeSkills
+      );
+    },
+    [
+      activeConversation,
+      streamingMessageId,
+      activeSkills,
+      updateConversation,
+      executeCompletion,
+    ]
+  );
+
+  const handleRegenerate = useCallback(() => {
+    if (!activeConversation || streamingMessageId) return;
+    const msgs = [...activeConversation.messages];
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== 'assistant') return;
+
+    const historyWithoutLast = msgs.slice(0, -1);
+    if (historyWithoutLast.length === 0) return;
+
+    void executeCompletion(
+      activeConversation.id,
+      historyWithoutLast,
+      activeConversation.systemPrompt,
+      activeConversation.modelId,
+      activeConversation.temperature,
+      activeConversation.maxTokens,
+      activeConversation.styleId || 'normal',
+      activeConversation.aiMode || 'standard',
+      activeConversation.effortLevel || 'medium',
+      Boolean(activeConversation.extendedThinking),
+      activeSkills,
+      last
+    );
+  }, [activeConversation, streamingMessageId, activeSkills, executeCompletion]);
+
+  const handleSwitchVariant = useCallback(
+    (messageId: string, nextIndex: number) => {
+      if (!activeConversation) return;
+      updateConversation(activeConversation.id, (conv) => ({
+        ...conv,
+        messages: conv.messages.map((m) => {
+          if (m.id !== messageId || !m.variants || !m.variants[nextIndex]) {
+            return m;
+          }
+          const v = m.variants[nextIndex];
+          return {
+            ...m,
+            content: v.content,
+            reasoning: v.reasoning,
+            modelId: v.modelId ?? m.modelId,
+            durationMs: v.durationMs ?? m.durationMs,
+            isError: v.isError,
+            activeVariantIndex: nextIndex,
+          };
+        }),
+      }));
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleEditUserMessage = useCallback(
+    (messageId: string, newText: string) => {
+      if (!activeConversation || streamingMessageId) return;
+      const idx = activeConversation.messages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return;
+
+      const truncated = activeConversation.messages.slice(0, idx + 1).map((m, i) =>
+        i === idx ? { ...m, content: newText } : m
+      );
+
+      void executeCompletion(
+        activeConversation.id,
+        truncated,
+        activeConversation.systemPrompt,
+        activeConversation.modelId,
+        activeConversation.temperature,
+        activeConversation.maxTokens,
+        activeConversation.styleId || 'normal',
+        activeConversation.aiMode || 'standard',
+        activeConversation.effortLevel || 'medium',
+        Boolean(activeConversation.extendedThinking),
+        activeSkills
+      );
+    },
+    [activeConversation, streamingMessageId, activeSkills, executeCompletion]
+  );
+
+  const handleStop = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const handleExportMarkdown = useCallback(() => {
+    if (!activeConversation || activeConversation.messages.length === 0) return;
+    const md = exportConversationToMarkdown(activeConversation);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeTitle = activeConversation.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    a.download = `${safeTitle || 'chat'}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [activeConversation]);
+
+  const handleCopyText = useCallback((text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+  }, []);
+
+  const handleModelsSynced = useCallback((synced: NvidiaModel[]) => {
+    setModels(synced);
+    saveCachedModels(synced);
+  }, []);
+
+  const handleRefreshModels = useCallback(async () => {
+    if (appwriteConfig.mode === 'preview') {
+      setAppwriteModalOpen(true);
+      return;
+    }
+    setIsRefreshingModels(true);
+    const res = await fetchAvailableModels(appwriteConfig);
+    if (!res.error && res.fromLive) {
+      handleModelsSynced(res.models);
+    }
+    setIsRefreshingModels(false);
+  }, [appwriteConfig, handleModelsSynced]);
+
+  useEffect(() => {
+    if (appwriteConfig.mode === 'preview') return;
+    let cancelled = false;
+    fetchAvailableModels(appwriteConfig).then((res) => {
+      if (!cancelled && !res.error && res.fromLive) {
+        handleModelsSynced(res.models);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [appwriteConfig, handleModelsSynced]);
+
+  const handleSaveAppwriteConfig = useCallback(
+    (next: AppwriteConfig) => {
+      setAppwriteConfig(next);
+      saveAppwriteConfig(next);
+      if (next.mode !== 'preview') {
+        fetchAvailableModels(next).then((res) => {
+          if (!res.error && res.fromLive) {
+            handleModelsSynced(res.models);
+          }
+        });
+      }
+    },
+    [handleModelsSynced]
+  );
+
+  const handleSaveCustomPrompts = useCallback((next: PromptTemplate[]) => {
+    setCustomPrompts(next);
+    saveCustomPrompts(next);
+  }, []);
+
+  const handleUsePromptTemplate = useCallback(
+    (tpl: PromptTemplate) => {
+      if (!activeConversation) return;
+      if (tpl.systemPrompt) {
+        updateConversation(activeConversation.id, (c) => ({
+          ...c,
+          systemPrompt: tpl.systemPrompt!,
+        }));
+      }
+      setPrefillPrompt(tpl.prompt);
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleToggleInstallSkill = useCallback(
+    (skillId: string) => {
+      setInstalledSkillIds((prev) => {
+        const exists = prev.includes(skillId);
+        const next = exists ? prev.filter((id) => id !== skillId) : [...prev, skillId];
+        saveInstalledSkillIds(next);
+        if (exists && activeConversation) {
+          updateConversation(activeConversation.id, (c) => ({
+            ...c,
+            activeSkillIds: (c.activeSkillIds || []).filter((id) => id !== skillId),
+          }));
+        }
+        return next;
+      });
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleInstallMultipleSkills = useCallback((skillIds: string[]) => {
+    setInstalledSkillIds((prev) => {
+      const next = Array.from(new Set([...prev, ...skillIds]));
+      saveInstalledSkillIds(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleActiveSkill = useCallback(
+    (skillId: string) => {
+      if (!activeConversation) return;
+      updateConversation(activeConversation.id, (c) => {
+        const current = c.activeSkillIds || [];
+        const next = current.includes(skillId)
+          ? current.filter((id) => id !== skillId)
+          : [...current, skillId];
+        return { ...c, activeSkillIds: next };
+      });
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleClearActiveSkills = useCallback(() => {
+    if (!activeConversation) return;
+    updateConversation(activeConversation.id, (c) => ({
+      ...c,
+      activeSkillIds: [],
+    }));
+  }, [activeConversation, updateConversation]);
+
+  const handleImportCustomSkill = useCallback(
+    (skill: HermesSkill) => {
+      setCustomSkills((prev) => {
+        const next = [skill, ...prev];
+        saveCustomSkills(next);
+        return next;
+      });
+      setInstalledSkillIds((prev) => {
+        if (prev.includes(skill.id)) return prev;
+        const next = [skill.id, ...prev];
+        saveInstalledSkillIds(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteCustomSkill = useCallback(
+    (skillId: string) => {
+      setCustomSkills((prev) => {
+        const next = prev.filter((s) => s.id !== skillId);
+        saveCustomSkills(next);
+        return next;
+      });
+      setInstalledSkillIds((prev) => {
+        const next = prev.filter((id) => id !== skillId);
+        saveInstalledSkillIds(next);
+        return next;
+      });
+      if (activeConversation) {
+        updateConversation(activeConversation.id, (c) => ({
+          ...c,
+          activeSkillIds: (c.activeSkillIds || []).filter((id) => id !== skillId),
+        }));
+      }
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleUpdateSyncConfig = useCallback((next: CpanelSyncConfig) => {
+    setCpanelSyncConfig(next);
+    saveCpanelSyncConfig(next);
+  }, []);
+
+  const handleUpdateSession = useCallback((next: AuthSession) => {
+    setAuthSession(next);
+    saveAuthSession(next);
+  }, []);
+
+  const applyMergedSnapshot = useCallback(
+    (merged: {
+      conversations: Conversation[];
+      customPrompts: PromptTemplate[];
+      customSkills: HermesSkill[];
+      installedSkillIds: string[];
+    }) => {
+      if (merged.conversations.length > 0) {
+        setConversations(merged.conversations);
+        saveConversations(merged.conversations);
+      }
+      setCustomPrompts(merged.customPrompts);
+      saveCustomPrompts(merged.customPrompts);
+      setCustomSkills(merged.customSkills);
+      saveCustomSkills(merged.customSkills);
+      setInstalledSkillIds(merged.installedSkillIds);
+      saveInstalledSkillIds(merged.installedSkillIds);
+    },
+    []
+  );
+
+  const handlePushSync = useCallback(
+    async (configOverride?: CpanelSyncConfig) => {
+      if (!authSession) return;
+      const cfg = configOverride || cpanelSyncConfig;
+      setSyncStatus('syncing');
+      const res = await pushWorkspaceSync(cfg, authSession, {
+        conversations,
+        customPrompts,
+        customSkills,
+        installedSkillIds,
+        updatedAt: Date.now(),
+      });
+      if (res.ok) {
+        setSyncStatus('synced');
+        const nextCfg = { ...cfg, lastSyncedAt: res.syncedAt || Date.now() };
+        setCpanelSyncConfig(nextCfg);
+        saveCpanelSyncConfig(nextCfg);
+      } else {
+        setSyncStatus('error');
+      }
+    },
+    [
+      authSession,
+      cpanelSyncConfig,
+      conversations,
+      customPrompts,
+      customSkills,
+      installedSkillIds,
+    ]
+  );
+
+  const handlePullSync = useCallback(
+    async (configOverride?: CpanelSyncConfig) => {
+      if (!authSession) return;
+      const cfg = configOverride || cpanelSyncConfig;
+      setSyncStatus('syncing');
+      const pulled = await pullWorkspaceSync(cfg, authSession);
+      if (!pulled.ok) {
+        setSyncStatus('error');
+        return;
+      }
+      if (pulled.snapshot) {
+        const merged = mergeWorkspaceSnapshots(
+          {
+            conversations,
+            customPrompts,
+            customSkills,
+            installedSkillIds,
+            updatedAt: Date.now(),
+          },
+          pulled.snapshot
+        );
+        applyMergedSnapshot(merged);
+      }
+      setSyncStatus('synced');
+      const nextCfg = { ...cfg, lastSyncedAt: Date.now() };
+      setCpanelSyncConfig(nextCfg);
+      saveCpanelSyncConfig(nextCfg);
+    },
+    [
+      authSession,
+      cpanelSyncConfig,
+      conversations,
+      customPrompts,
+      customSkills,
+      installedSkillIds,
+      applyMergedSnapshot,
+    ]
+  );
+
+  const handleAuthSuccess = useCallback(
+    async (session: AuthSession) => {
+      setAuthSession(session);
+      saveAuthSession(session);
+      setSyncStatus('syncing');
+      const pulled = await pullWorkspaceSync(cpanelSyncConfig, session);
+      if (pulled.ok && pulled.snapshot) {
+        const merged = mergeWorkspaceSnapshots(
+          {
+            conversations,
+            customPrompts,
+            customSkills,
+            installedSkillIds,
+            updatedAt: Date.now(),
+          },
+          pulled.snapshot
+        );
+        applyMergedSnapshot(merged);
+        await pushWorkspaceSync(cpanelSyncConfig, session, merged);
+      } else {
+        await pushWorkspaceSync(cpanelSyncConfig, session, {
+          conversations,
+          customPrompts,
+          customSkills,
+          installedSkillIds,
+          updatedAt: Date.now(),
+        });
+      }
+      setSyncStatus('synced');
+      const nextCfg = { ...cpanelSyncConfig, lastSyncedAt: Date.now() };
+      setCpanelSyncConfig(nextCfg);
+      saveCpanelSyncConfig(nextCfg);
+    },
+    [
+      cpanelSyncConfig,
+      conversations,
+      customPrompts,
+      customSkills,
+      installedSkillIds,
+      applyMergedSnapshot,
+    ]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    await logoutUser(cpanelSyncConfig, authSession);
+    setAuthSession(null);
+    saveAuthSession(null);
+    setSyncStatus('idle');
+  }, [cpanelSyncConfig, authSession]);
+
+  useEffect(() => {
+    if (!authSession || !cpanelSyncConfig.autoSync || streamingMessageId) return;
+    if (syncTimerRef.current) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      void pushWorkspaceSync(cpanelSyncConfig, authSession, {
+        conversations,
+        customPrompts,
+        customSkills,
+        installedSkillIds,
+        updatedAt: Date.now(),
+      }).then((res) => {
+        if (res.ok) {
+          setSyncStatus('synced');
+        }
+      });
+    }, 900);
+
+    return () => {
+      if (syncTimerRef.current) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, [
+    authSession,
+    cpanelSyncConfig,
+    streamingMessageId,
+    conversations,
+    customPrompts,
+    customSkills,
+    installedSkillIds,
+  ]);
+
+  const totalMessageCount = useMemo(
+    () => conversations.reduce((sum, c) => sum + c.messages.length, 0),
+    [conversations]
+  );
+
+  const handleChangeAiMode = useCallback(
+    (aiMode: AiModeId) => {
+      if (!activeConversation) return;
+      updateConversation(activeConversation.id, (c) => ({
+        ...c,
+        aiMode,
+      }));
+    },
+    [activeConversation, updateConversation]
+  );
+
+  const handleChangeEffortLevel = useCallback(
+    (effortLevel: EffortLevel) => {
+      if (!activeConversation) return;
+      const preset = EFFORT_LEVELS.find((e) => e.id === effortLevel);
+      updateConversation(activeConversation.id, (c) => ({
+        ...c,
+        effortLevel,
+        maxTokens: preset ? preset.recommendedMaxTokens : c.maxTokens,
+        temperature: preset ? preset.recommendedTemperature : c.temperature,
+        extendedThinking:
+          effortLevel === 'high' || effortLevel === 'max'
+            ? true
+            : effortLevel === 'low'
+            ? false
+            : c.extendedThinking,
+      }));
+    },
+    [activeConversation, updateConversation]
+  );
+
+  if (!activeConversation) return null;
+
+  const isEmpty = activeConversation.messages.length === 0;
+  const activeModel = models.find((m) => m.id === activeConversation.modelId);
+  const activeAiMode = AI_MODES.find(
+    (m) => m.id === (activeConversation.aiMode || 'standard')
+  );
+  const activeEffort = EFFORT_LEVELS.find(
+    (e) => e.id === (activeConversation.effortLevel || 'medium')
+  );
+
+  const lastAssistantId = [...activeConversation.messages]
+    .reverse()
+    .find((m) => m.role === 'assistant')?.id;
+
+  const connectionSummary =
+    appwriteConfig.mode === 'function-url'
+      ? 'Appwrite Function'
+      : appwriteConfig.mode === 'appwrite-sdk'
+      ? 'Appwrite API'
+      : 'Preview mode';
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-[#F9FAFB] text-zinc-900 dark:bg-[#111315] dark:text-zinc-100">
+      <Sidebar
+        conversations={conversations}
+        activeConversationId={activeConversation.id}
+        isOpen={sidebarOpen}
+        isMobileOpen={mobileMenuOpen}
+        theme={theme}
+        appwriteConfig={appwriteConfig}
+        installedSkillCount={installedSkills.length}
+        authSession={authSession}
+        syncConfig={cpanelSyncConfig}
+        syncStatus={syncStatus}
+        onSelectConversation={handleSelectConversation}
+        onNewChat={handleNewChat}
+        onDeleteConversation={handleDeleteConversation}
+        onRenameConversation={handleRenameConversation}
+        onTogglePinConversation={handleTogglePinConversation}
+        onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
+        onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
+        onToggleCollapse={() => setSidebarOpen((o) => !o)}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onOpenAppwriteSettings={() => setAppwriteModalOpen(true)}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAccount={() => setAccountModalOpen(true)}
+      />
+
+      {/* Main Workspace */}
+      <div className="flex min-w-0 flex-1 overflow-hidden">
+        <main className="flex min-w-0 flex-1 flex-col">
+          {/* Top Workspace Bar */}
+          <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-zinc-200/70 px-4 dark:border-zinc-800/80">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open navigation menu"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  aria-label="Expand sidebar"
+                  className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 md:inline-flex dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                </button>
+              )}
+
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                  {isEmpty ? 'New chat' : activeConversation.title}
+                </span>
+                {activeModel && (
+                  <span className="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400/90 whitespace-nowrap">
+                    · {activeModel.name}
+                    {activeAiMode && activeAiMode.id !== 'standard'
+                      ? ` · ${activeAiMode.shortLabel}`
+                      : ''}
+                    {activeEffort && activeEffort.id !== 'medium'
+                      ? ` · ${activeEffort.name} effort`
+                      : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {!isEmpty && (
+                <button
+                  type="button"
+                  onClick={handleExportMarkdown}
+                  aria-label="Export conversation as Markdown"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Export</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setAppwriteModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#1A1D21] dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+              >
+                <Server className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden sm:inline">{connectionSummary}</span>
+                <span className="sm:hidden">Appwrite</span>
+              </button>
+
+              {authSession ? (
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(true)}
+                  aria-label={`Account settings (${authSession.user.name})`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#1A1D21] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                >
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-semibold text-white"
+                    style={{ backgroundColor: authSession.user.avatarColor }}
+                    aria-hidden="true"
+                  >
+                    {getUserInitials(authSession.user.name)}
+                  </span>
+                  <span className="hidden sm:inline max-w-[110px] truncate">
+                    {authSession.user.name}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Sign in</span>
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Chat Viewport */}
+          {isEmpty ? (
+            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10">
+              <div className="w-full max-w-3xl space-y-8">
+                <div className="text-center space-y-2">
+                  <h1 className="font-serif text-3xl font-medium tracking-tight text-zinc-950 sm:text-4xl [text-wrap:balance] dark:text-zinc-50">
+                    {getGreeting()}
+                  </h1>
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                    Static AI workspace · Appwrite Functions · NVIDIA NIM
+                  </p>
+                </div>
+
+                <ChatComposer
+                  modelId={activeConversation.modelId}
+                  models={models}
+                  styleId={activeConversation.styleId || 'normal'}
+                  aiMode={activeConversation.aiMode || 'standard'}
+                  effortLevel={activeConversation.effortLevel || 'medium'}
+                  extendedThinking={Boolean(activeConversation.extendedThinking)}
+                  installedSkills={installedSkills}
+                  activeSkillIds={activeConversation.activeSkillIds || []}
+                  systemPrompt={activeConversation.systemPrompt}
+                  temperature={activeConversation.temperature}
+                  maxTokens={activeConversation.maxTokens}
+                  isGenerating={Boolean(streamingMessageId)}
+                  isRefreshingModels={isRefreshingModels}
+                  centered
+                  prefillPrompt={prefillPrompt}
+                  onConsumedPrefill={() => setPrefillPrompt(undefined)}
+                  onChangeModel={(modelId) =>
+                    updateConversation(activeConversation.id, (c) => ({
+                      ...c,
+                      modelId,
+                    }))
+                  }
+                  onChangeStyle={(styleId) =>
+                    updateConversation(activeConversation.id, (c) => ({
+                      ...c,
+                      styleId,
+                    }))
+                  }
+                  onChangeAiMode={handleChangeAiMode}
+                  onChangeEffortLevel={handleChangeEffortLevel}
+                  onToggleThinking={() =>
+                    updateConversation(activeConversation.id, (c) => ({
+                      ...c,
+                      extendedThinking: !c.extendedThinking,
+                    }))
+                  }
+                  onToggleActiveSkill={handleToggleActiveSkill}
+                  onClearActiveSkills={handleClearActiveSkills}
+                  onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
+                  onRefreshModels={handleRefreshModels}
+                  onChangeParams={(params) =>
+                    updateConversation(activeConversation.id, (c) => ({
+                      ...c,
+                      ...params,
+                    }))
+                  }
+                  onSend={(t, a) => handleSend(t, a)}
+                  onStop={handleStop}
+                />
+
+                {/* Starter Prompts */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {STARTER_PROMPTS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() =>
+                        handleSend(item.prompt, [], item.recommendedModelId)
+                      }
+                      className="rounded-xl border border-zinc-200/90 bg-white p-3.5 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-zinc-700 dark:hover:bg-[#1D2024]"
+                    >
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {item.title}
+                      </div>
+                      <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {item.subtitle}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto px-4 py-6">
+                <div className="mx-auto w-full max-w-3xl space-y-7">
+                  {activeConversation.messages.map((msg) => (
+                    <MessageItem
+                      key={msg.id}
+                      message={msg}
+                      models={models}
+                      isStreaming={streamingMessageId === msg.id}
+                      isLastAssistant={msg.id === lastAssistantId}
+                      onCopy={handleCopyText}
+                      onRegenerate={handleRegenerate}
+                      onSwitchVariant={handleSwitchVariant}
+                      onEditUserMessage={handleEditUserMessage}
+                      onOpenArtifact={(art) => setActiveArtifact(art)}
+                    />
+                  ))}
+                  <div ref={threadEndRef} className="h-2" />
+                </div>
+              </div>
+
+              {/* Pinned Bottom Composer */}
+              <div className="shrink-0 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent px-4 pt-2 pb-4 dark:from-[#111315] dark:via-[#111315]">
+                <div className="mx-auto w-full max-w-3xl">
+                  <ChatComposer
+                    modelId={activeConversation.modelId}
+                    models={models}
+                    styleId={activeConversation.styleId || 'normal'}
+                    aiMode={activeConversation.aiMode || 'standard'}
+                    effortLevel={activeConversation.effortLevel || 'medium'}
+                    extendedThinking={Boolean(activeConversation.extendedThinking)}
+                    installedSkills={installedSkills}
+                    activeSkillIds={activeConversation.activeSkillIds || []}
+                    systemPrompt={activeConversation.systemPrompt}
+                    temperature={activeConversation.temperature}
+                    maxTokens={activeConversation.maxTokens}
+                    isGenerating={Boolean(streamingMessageId)}
+                    isRefreshingModels={isRefreshingModels}
+                    prefillPrompt={prefillPrompt}
+                    onConsumedPrefill={() => setPrefillPrompt(undefined)}
+                    onChangeModel={(modelId) =>
+                      updateConversation(activeConversation.id, (c) => ({
+                        ...c,
+                        modelId,
+                      }))
+                    }
+                    onChangeStyle={(styleId) =>
+                      updateConversation(activeConversation.id, (c) => ({
+                        ...c,
+                        styleId,
+                      }))
+                    }
+                    onChangeAiMode={handleChangeAiMode}
+                    onChangeEffortLevel={handleChangeEffortLevel}
+                    onToggleThinking={() =>
+                      updateConversation(activeConversation.id, (c) => ({
+                        ...c,
+                        extendedThinking: !c.extendedThinking,
+                      }))
+                    }
+                    onToggleActiveSkill={handleToggleActiveSkill}
+                    onClearActiveSkills={handleClearActiveSkills}
+                    onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
+                    onRefreshModels={handleRefreshModels}
+                    onChangeParams={(params) =>
+                      updateConversation(activeConversation.id, (c) => ({
+                        ...c,
+                        ...params,
+                      }))
+                    }
+                    onSend={(t, a) => handleSend(t, a)}
+                    onStop={handleStop}
+                  />
+                  <p className="mt-2 text-center text-[11px] text-zinc-400 dark:text-zinc-500">
+                    Requests route through your Appwrite Function to NVIDIA NIM. Verify important outputs.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+        </main>
+
+        {/* Artifacts Split Panel */}
+        {activeArtifact && (
+          <ArtifactPanel
+            key={activeArtifact.id}
+            artifact={activeArtifact}
+            onClose={() => setActiveArtifact(null)}
+          />
+        )}
+      </div>
+
+      <AppwriteModal
+        isOpen={appwriteModalOpen}
+        config={appwriteConfig}
+        onSave={handleSaveAppwriteConfig}
+        onModelsSynced={handleModelsSynced}
+        onClose={() => setAppwriteModalOpen(false)}
+      />
+
+      <PromptLibraryModal
+        isOpen={promptLibraryOpen}
+        customPrompts={customPrompts}
+        onSaveCustomPrompts={handleSaveCustomPrompts}
+        onUseTemplate={handleUsePromptTemplate}
+        onClose={() => setPromptLibraryOpen(false)}
+      />
+
+      <SkillLibraryModal
+        isOpen={skillLibraryOpen}
+        installedSkillIds={installedSkillIds}
+        activeSkillIds={activeConversation.activeSkillIds || []}
+        customSkills={customSkills}
+        onToggleInstallSkill={handleToggleInstallSkill}
+        onInstallMultipleSkills={handleInstallMultipleSkills}
+        onToggleActiveSkill={handleToggleActiveSkill}
+        onImportCustomSkill={handleImportCustomSkill}
+        onDeleteCustomSkill={handleDeleteCustomSkill}
+        onClose={() => setSkillLibraryOpen(false)}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        syncConfig={cpanelSyncConfig}
+        onUpdateSyncConfig={handleUpdateSyncConfig}
+        onAuthSuccess={handleAuthSuccess}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
+      <AccountModal
+        isOpen={accountModalOpen}
+        session={authSession}
+        syncConfig={cpanelSyncConfig}
+        syncStatus={syncStatus}
+        stats={{
+          conversationCount: conversations.length,
+          messageCount: totalMessageCount,
+          installedSkillCount: installedSkillIds.length,
+          customPromptCount: customPrompts.length,
+        }}
+        onUpdateSession={handleUpdateSession}
+        onUpdateSyncConfig={handleUpdateSyncConfig}
+        onPushSync={handlePushSync}
+        onPullSync={handlePullSync}
+        onSignOut={handleSignOut}
+        onClose={() => setAccountModalOpen(false)}
+      />
+    </div>
+  );
+}

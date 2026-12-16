@@ -1,0 +1,343 @@
+import { DEFAULT_INSTALLED_SKILL_IDS } from '../data/hermesSkills';
+import {
+  DEFAULT_MODEL_ID,
+  DEFAULT_SYSTEM_PROMPT,
+  NVIDIA_MODELS,
+} from '../data/models';
+import type {
+  AppwriteConfig,
+  AuthSession,
+  Conversation,
+  CpanelSyncConfig,
+  HermesSkill,
+  NvidiaModel,
+  PromptTemplate,
+} from '../types/chat';
+
+export const CONVERSATIONS_STORAGE_KEY = 'nuvra_studio_conversations_v1';
+export const APPWRITE_CONFIG_STORAGE_KEY = 'nuvra_studio_appwrite_config_v1';
+export const THEME_STORAGE_KEY = 'nuvra_studio_theme_v1';
+export const MODELS_STORAGE_KEY = 'nuvra_studio_models_v1';
+export const CUSTOM_PROMPTS_STORAGE_KEY = 'nuvra_studio_custom_prompts_v1';
+export const INSTALLED_SKILLS_STORAGE_KEY = 'nuvra_studio_installed_skills_v1';
+export const CUSTOM_SKILLS_STORAGE_KEY = 'nuvra_studio_custom_skills_v1';
+export const AUTH_SESSION_STORAGE_KEY = 'nuvra_studio_auth_session_v1';
+export const CPANEL_SYNC_CONFIG_STORAGE_KEY = 'nuvra_studio_cpanel_sync_config_v1';
+
+export function createConversation(
+  overrides: Partial<Conversation> = {}
+): Conversation {
+  const now = Date.now();
+  return {
+    id: generateId('conv'),
+    title: 'New chat',
+    modelId: DEFAULT_MODEL_ID,
+    styleId: 'normal',
+    aiMode: 'standard',
+    effortLevel: 'medium',
+    extendedThinking: false,
+    activeSkillIds: [],
+    pinned: false,
+    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    temperature: 0.6,
+    maxTokens: 2048,
+    messages: [],
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+export function generateId(prefix = 'id'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function deriveChatTitle(promptText: string): string {
+  const clean = promptText.replace(/\s+/g, ' ').trim();
+  if (!clean) return 'New chat';
+  if (clean.length <= 44) return clean;
+  return `${clean.slice(0, 41).trimEnd()}...`;
+}
+
+export type DateBucket = 'Today' | 'Yesterday' | 'Previous 7 days' | 'Older';
+
+export interface GroupedConversations {
+  label: DateBucket;
+  items: Conversation[];
+}
+
+export function groupConversationsByDate(
+  conversations: Conversation[],
+  nowMs = Date.now()
+): GroupedConversations[] {
+  const startOfToday = new Date(nowMs);
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayStart = startOfToday.getTime();
+  const yesterdayStart = todayStart - 86_400_000;
+  const sevenDaysStart = todayStart - 7 * 86_400_000;
+
+  const buckets: Record<DateBucket, Conversation[]> = {
+    Today: [],
+    Yesterday: [],
+    'Previous 7 days': [],
+    Older: [],
+  };
+
+  const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+
+  for (const conv of sorted) {
+    if (conv.updatedAt >= todayStart) {
+      buckets.Today.push(conv);
+    } else if (conv.updatedAt >= yesterdayStart) {
+      buckets.Yesterday.push(conv);
+    } else if (conv.updatedAt >= sevenDaysStart) {
+      buckets['Previous 7 days'].push(conv);
+    } else {
+      buckets.Older.push(conv);
+    }
+  }
+
+  const order: DateBucket[] = ['Today', 'Yesterday', 'Previous 7 days', 'Older'];
+  return order
+    .filter((label) => buckets[label].length > 0)
+    .map((label) => ({ label, items: buckets[label] }));
+}
+
+export function exportConversationToMarkdown(conversation: Conversation): string {
+  const lines: string[] = [
+    `# ${conversation.title}`,
+    '',
+    `Model: ${conversation.modelId}`,
+    '',
+  ];
+
+  for (const msg of conversation.messages) {
+    if (msg.role === 'system') continue;
+    const speaker = msg.role === 'user' ? 'User' : 'Assistant';
+    lines.push(`## ${speaker}`);
+    if (msg.reasoning) {
+      lines.push('');
+      lines.push('<details><summary>Thought process</summary>');
+      lines.push('');
+      lines.push(msg.reasoning);
+      lines.push('');
+      lines.push('</details>');
+    }
+    lines.push('');
+    lines.push(msg.content);
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+export function getDefaultAppwriteConfig(): AppwriteConfig {
+  const env = (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env) || {};
+  const functionUrl = env.VITE_APPWRITE_FUNCTION_URL?.trim() || '';
+  const endpoint = env.VITE_APPWRITE_ENDPOINT?.trim() || 'https://cloud.appwrite.io/v1';
+  const projectId = env.VITE_APPWRITE_PROJECT_ID?.trim() || '';
+  const functionId = env.VITE_APPWRITE_FUNCTION_ID?.trim() || '';
+
+  let mode: AppwriteConfig['mode'] = 'preview';
+  if (functionUrl) {
+    mode = 'function-url';
+  } else if (projectId && functionId) {
+    mode = 'appwrite-sdk';
+  }
+
+  return {
+    mode,
+    functionUrl,
+    endpoint,
+    projectId,
+    functionId,
+  };
+}
+
+export function loadConversations(): Conversation[] {
+  try {
+    const raw = localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((c: Partial<Conversation>) => ({
+      ...createConversation(),
+      ...c,
+      activeSkillIds: Array.isArray(c.activeSkillIds) ? c.activeSkillIds : [],
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveConversations(conversations: Conversation[]): void {
+  try {
+    localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(conversations));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadAppwriteConfig(): AppwriteConfig {
+  try {
+    const raw = localStorage.getItem(APPWRITE_CONFIG_STORAGE_KEY);
+    if (!raw) return getDefaultAppwriteConfig();
+    const parsed = JSON.parse(raw) as Partial<AppwriteConfig>;
+    return {
+      ...getDefaultAppwriteConfig(),
+      ...parsed,
+    };
+  } catch {
+    return getDefaultAppwriteConfig();
+  }
+}
+
+export function saveAppwriteConfig(config: AppwriteConfig): void {
+  try {
+    localStorage.setItem(APPWRITE_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadCachedModels(): NvidiaModel[] {
+  try {
+    const raw = localStorage.getItem(MODELS_STORAGE_KEY);
+    if (!raw) return NVIDIA_MODELS;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : NVIDIA_MODELS;
+  } catch {
+    return NVIDIA_MODELS;
+  }
+}
+
+export function saveCachedModels(models: NvidiaModel[]): void {
+  try {
+    localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(models));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadCustomPrompts(): PromptTemplate[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PROMPTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPrompts(prompts: PromptTemplate[]): void {
+  try {
+    localStorage.setItem(CUSTOM_PROMPTS_STORAGE_KEY, JSON.stringify(prompts));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadInstalledSkillIds(): string[] {
+  try {
+    const raw = localStorage.getItem(INSTALLED_SKILLS_STORAGE_KEY);
+    if (!raw) return DEFAULT_INSTALLED_SKILL_IDS;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : DEFAULT_INSTALLED_SKILL_IDS;
+  } catch {
+    return DEFAULT_INSTALLED_SKILL_IDS;
+  }
+}
+
+export function saveInstalledSkillIds(ids: string[]): void {
+  try {
+    localStorage.setItem(INSTALLED_SKILLS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadCustomSkills(): HermesSkill[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SKILLS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomSkills(skills: HermesSkill[]): void {
+  try {
+    localStorage.setItem(CUSTOM_SKILLS_STORAGE_KEY, JSON.stringify(skills));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function getDefaultCpanelSyncConfig(): CpanelSyncConfig {
+  const env =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: Record<string, string> }).env) ||
+    {};
+  const apiBaseUrl = env.VITE_CPANEL_API_URL?.trim() || '';
+  return {
+    mode: apiBaseUrl ? 'cpanel-api' : 'local-fallback',
+    apiBaseUrl,
+    autoSync: true,
+  };
+}
+
+export function loadCpanelSyncConfig(): CpanelSyncConfig {
+  try {
+    const raw = localStorage.getItem(CPANEL_SYNC_CONFIG_STORAGE_KEY);
+    if (!raw) return getDefaultCpanelSyncConfig();
+    const parsed = JSON.parse(raw) as Partial<CpanelSyncConfig>;
+    return {
+      ...getDefaultCpanelSyncConfig(),
+      ...parsed,
+    };
+  } catch {
+    return getDefaultCpanelSyncConfig();
+  }
+}
+
+export function saveCpanelSyncConfig(config: CpanelSyncConfig): void {
+  try {
+    localStorage.setItem(CPANEL_SYNC_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadAuthSession(): AuthSession | null {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (!parsed?.token || !parsed?.user?.email) return null;
+    if (parsed.expiresAt && parsed.expiresAt < Date.now()) {
+      localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(session: AuthSession | null): void {
+  try {
+    if (!session) {
+      localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}

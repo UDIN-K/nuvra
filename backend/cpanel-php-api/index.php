@@ -1,0 +1,579 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Nuvra Studio — cPanel PHP 8+ & MySQL REST API
+ * Zero-dependency (PDO only) backend for shared hosting without SSH.
+ */
+
+$configPath = __DIR__ . '/config.php';
+if (!is_file($configPath)) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Backend not configured: copy config.example.php to config.php.']);
+    exit;
+}
+
+/** @var array<string, mixed> $config */
+$config = require $configPath;
+
+// -----------------------------------------------------------------------------
+// CORS Enforcement (Explicit Origin Allowlist, Never '*' on Auth Endpoints)
+// -----------------------------------------------------------------------------
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$allowedOrigins = is_array($config['allowed_origins'] ?? null)
+    ? $config['allowed_origins']
+    : [];
+
+if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
+    header("Access-Control-Allow-Origin: {$origin}");
+    header('Vary: Origin');
+}
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept');
+header('X-Content-Type-Options: nosniff');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+function sendJson(int $status, array $payload): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function readJsonInput(): array
+{
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') {
+        return [];
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        sendJson(400, ['error' => 'Invalid JSON request body.']);
+    }
+    return $decoded;
+}
+
+function getBearerToken(): ?string
+{
+    $auth = $_SERVER['HTTP_AUTHORIZATION']
+        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+        ?? '';
+    if ($auth === '' && function_exists('apache_request_headers')) {
+        $headers = apache_request_headers();
+        foreach ($headers as $k => $v) {
+            if (strcasecmp((string) $k, 'Authorization') === 0) {
+                $auth = (string) $v;
+                break;
+            }
+        }
+    }
+    if (preg_match('/Bearer\s+([A-Za-z0-9_\-\.]+)/i', $auth, $matches)) {
+        return $matches[1];
+    }
+    return null;
+}
+
+function nowMs(): int
+{
+    return (int) floor(microtime(true) * 1000);
+}
+
+function pickAvatarColor(string $seed): string
+{
+    $palette = ['#059669', '#2563EB', '#7C3AED', '#D97706', '#DC2626', '#0D9488'];
+    $sum = crc32(strtolower($seed));
+    return $palette[abs($sum) % count($palette)];
+}
+
+function sanitizeUserRow(array $row): array
+{
+    return [
+        'id' => (string) $row['id'],
+        'name' => (string) $row['name'],
+        'email' => (string) $row['email'],
+        'role' => (string) ($row['role'] ?? 'user'),
+        'avatarColor' => (string) ($row['avatar_color'] ?? '#059669'),
+        'createdAt' => (int) $row['created_at'],
+    ];
+}
+
+function getPdo(array $config): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $host = (string) ($config['db_host'] ?? 'localhost');
+    $db = (string) ($config['db_name'] ?? '');
+    $user = (string) ($config['db_user'] ?? '');
+    $pass = (string) ($config['db_pass'] ?? '');
+    $charset = (string) ($config['db_charset'] ?? 'utf8mb4');
+
+    $dsn = "mysql:host={$host};dbname={$db};charset={$charset}";
+    try {
+        $pdo = new PDO($dsn, $user, $pass, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ]);
+    } catch (Throwable $e) {
+        sendJson(500, ['error' => 'Database connection failed. Check config.php.']);
+    }
+    return $pdo;
+}
+
+function requireAuthenticatedUser(PDO $pdo): array
+{
+    $rawToken = getBearerToken();
+    if ($rawToken === null) {
+        sendJson(401, ['error' => 'Authentication required.']);
+    }
+
+    $tokenHash = hash('sha256', $rawToken);
+    $stmt = $pdo->prepare(
+        'SELECT u.id, u.name, u.email, u.role, u.avatar_color, u.created_at, s.expires_at
+         FROM user_sessions s
+         INNER JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?
+         LIMIT 1'
+    );
+    $stmt->execute([$tokenHash]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        sendJson(401, ['error' => 'Invalid or expired session token.']);
+    }
+
+    if ((int) $row['expires_at'] < nowMs()) {
+        $del = $pdo->prepare('DELETE FROM user_sessions WHERE token_hash = ?');
+        $del->execute([$tokenHash]);
+        sendJson(401, ['error' => 'Session expired. Please sign in again.']);
+    }
+
+    return [
+        'tokenHash' => $tokenHash,
+        'user' => sanitizeUserRow($row),
+    ];
+}
+
+function resolveUploadDir(array $config): string
+{
+    $configured = trim((string) ($config['upload_dir'] ?? ''));
+    $base = $configured !== '' ? $configured : (__DIR__ . '/uploads');
+    if (!is_dir($base)) {
+        mkdir($base, 0750, true);
+    }
+    $real = realpath($base);
+    if ($real === false) {
+        sendJson(500, ['error' => 'Upload directory is unavailable.']);
+    }
+    return $real;
+}
+
+// -----------------------------------------------------------------------------
+// Route Resolution
+// -----------------------------------------------------------------------------
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+
+if ($scriptDir !== '' && $scriptDir !== '/' && str_starts_with($requestPath, $scriptDir)) {
+    $requestPath = substr($requestPath, strlen($scriptDir));
+}
+$route = '/' . ltrim($requestPath, '/');
+// Normalize optional /api prefix if mounted at domain root
+if ($route === '/api') {
+    $route = '/';
+} elseif (str_starts_with($route, '/api/')) {
+    $route = substr($route, 4);
+}
+
+// -----------------------------------------------------------------------------
+// Routes
+// -----------------------------------------------------------------------------
+if ($method === 'GET' && ($route === '/health' || $route === '/')) {
+    $pdo = getPdo($config);
+    $pdo->query('SELECT 1');
+    sendJson(200, ['ok' => true, 'service' => 'nuvra-cpanel-php-api']);
+}
+
+if ($method === 'POST' && $route === '/auth/register') {
+    $body = readJsonInput();
+    $name = trim((string) ($body['name'] ?? ''));
+    $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $password = (string) ($body['password'] ?? '');
+
+    if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
+        sendJson(422, ['error' => 'Name must be between 2 and 120 characters.']);
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 191) {
+        sendJson(422, ['error' => 'Enter a valid email address.']);
+    }
+    if (strlen($password) < 8) {
+        sendJson(422, ['error' => 'Password must be at least 8 characters.']);
+    }
+
+    $pdo = getPdo($config);
+    $dupStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+    $dupStmt->execute([$email]);
+    if ($dupStmt->fetch()) {
+        sendJson(409, ['error' => 'An account with this email already exists.']);
+    }
+
+    $userId = 'usr_' . bin2hex(random_bytes(8));
+    $avatarColor = pickAvatarColor($email);
+    $createdAt = nowMs();
+    $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+
+    $insUser = $pdo->prepare(
+        'INSERT INTO users (id, name, email, password_hash, role, avatar_color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $insUser->execute([$userId, $name, $email, $passwordHash, 'user', $avatarColor, $createdAt]);
+
+    $rawToken = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $rawToken);
+    $ttlMs = ((int) ($config['session_ttl_seconds'] ?? 2592000)) * 1000;
+    $expiresAt = $createdAt + $ttlMs;
+
+    $insSess = $pdo->prepare(
+        'INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+    );
+    $insSess->execute([$tokenHash, $userId, $expiresAt, $createdAt]);
+
+    sendJson(201, [
+        'token' => $rawToken,
+        'user' => [
+            'id' => $userId,
+            'name' => $name,
+            'email' => $email,
+            'role' => 'user',
+            'avatarColor' => $avatarColor,
+            'createdAt' => $createdAt,
+        ],
+    ]);
+}
+
+if ($method === 'POST' && $route === '/auth/login') {
+    $body = readJsonInput();
+    $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $password = (string) ($body['password'] ?? '');
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+        sendJson(422, ['error' => 'Valid email and password are required.']);
+    }
+
+    $pdo = getPdo($config);
+    $stmt = $pdo->prepare(
+        'SELECT id, name, email, password_hash, role, avatar_color, created_at
+         FROM users WHERE email = ? LIMIT 1'
+    );
+    $stmt->execute([$email]);
+    $row = $stmt->fetch();
+
+    if (!$row || !password_verify($password, (string) $row['password_hash'])) {
+        sendJson(401, ['error' => 'Incorrect email or password.']);
+    }
+
+    $rawToken = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $rawToken);
+    $now = nowMs();
+    $ttlMs = ((int) ($config['session_ttl_seconds'] ?? 2592000)) * 1000;
+    $expiresAt = $now + $ttlMs;
+
+    $insSess = $pdo->prepare(
+        'INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+    );
+    $insSess->execute([$tokenHash, $row['id'], $expiresAt, $now]);
+
+    sendJson(200, [
+        'token' => $rawToken,
+        'user' => sanitizeUserRow($row),
+    ]);
+}
+
+if ($method === 'POST' && $route === '/auth/logout') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $del = $pdo->prepare('DELETE FROM user_sessions WHERE token_hash = ?');
+    $del->execute([$auth['tokenHash']]);
+    sendJson(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $route === '/auth/me') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    sendJson(200, ['user' => $auth['user']]);
+}
+
+if ($method === 'PUT' && $route === '/auth/profile') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $body = readJsonInput();
+
+    $name = trim((string) ($body['name'] ?? ''));
+    $avatarColor = trim((string) ($body['avatarColor'] ?? $auth['user']['avatarColor']));
+
+    if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
+        sendJson(422, ['error' => 'Display name must be between 2 and 120 characters.']);
+    }
+    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $avatarColor)) {
+        $avatarColor = $auth['user']['avatarColor'];
+    }
+
+    $upd = $pdo->prepare('UPDATE users SET name = ?, avatar_color = ? WHERE id = ?');
+    $upd->execute([$name, $avatarColor, $auth['user']['id']]);
+
+    $updated = $auth['user'];
+    $updated['name'] = $name;
+    $updated['avatarColor'] = $avatarColor;
+    sendJson(200, ['user' => $updated]);
+}
+
+if ($method === 'PUT' && $route === '/auth/password') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $body = readJsonInput();
+
+    $current = (string) ($body['currentPassword'] ?? '');
+    $newPw = (string) ($body['newPassword'] ?? '');
+
+    if ($current === '' || strlen($newPw) < 8) {
+        sendJson(422, ['error' => 'Provide current password and a new password (min. 8 characters).']);
+    }
+
+    $stmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute([$auth['user']['id']]);
+    $row = $stmt->fetch();
+
+    if (!$row || !password_verify($current, (string) $row['password_hash'])) {
+        sendJson(401, ['error' => 'Current password is incorrect.']);
+    }
+
+    $newHash = password_hash($newPw, PASSWORD_BCRYPT);
+    $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+    $upd->execute([$newHash, $auth['user']['id']]);
+    sendJson(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $route === '/sync/state') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+
+    $stmt = $pdo->prepare('SELECT payload, updated_at FROM workspace_states WHERE user_id = ? LIMIT 1');
+    $stmt->execute([$auth['user']['id']]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        sendJson(404, ['error' => 'No saved workspace state yet.']);
+    }
+
+    $decoded = json_decode((string) $row['payload'], true);
+    if (!is_array($decoded)) {
+        sendJson(500, ['error' => 'Stored workspace state is invalid JSON.']);
+    }
+    $decoded['updatedAt'] = (int) $row['updated_at'];
+    sendJson(200, $decoded);
+}
+
+if ($method === 'PUT' && $route === '/sync/state') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $body = readJsonInput();
+
+    if (!isset($body['conversations']) || !is_array($body['conversations'])) {
+        sendJson(422, ['error' => 'Payload must include conversations array.']);
+    }
+
+    $snapshot = [
+        'conversations' => $body['conversations'],
+        'customPrompts' => is_array($body['customPrompts'] ?? null) ? $body['customPrompts'] : [],
+        'customSkills' => is_array($body['customSkills'] ?? null) ? $body['customSkills'] : [],
+        'installedSkillIds' => is_array($body['installedSkillIds'] ?? null) ? $body['installedSkillIds'] : [],
+    ];
+    $encoded = json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === false) {
+        sendJson(422, ['error' => 'Could not encode workspace snapshot.']);
+    }
+
+    $updatedAt = nowMs();
+    $upsert = $pdo->prepare(
+        'INSERT INTO workspace_states (user_id, payload, updated_at)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = VALUES(updated_at)'
+    );
+    $upsert->execute([$auth['user']['id'], $encoded, $updatedAt]);
+    sendJson(200, ['ok' => true, 'updatedAt' => $updatedAt]);
+}
+
+// -----------------------------------------------------------------------------
+// User File Uploads (Stored on cPanel Unlimited Disk, Owned by User)
+// -----------------------------------------------------------------------------
+if ($method === 'GET' && $route === '/uploads') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+
+    $stmt = $pdo->prepare(
+        'SELECT id, original_name, mime_type, size_bytes, created_at
+         FROM user_uploads
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 100'
+    );
+    $stmt->execute([$auth['user']['id']]);
+    $items = $stmt->fetchAll();
+
+    sendJson(200, [
+        'uploads' => array_map(static function (array $row): array {
+            return [
+                'id' => (string) $row['id'],
+                'name' => (string) $row['original_name'],
+                'mimeType' => (string) $row['mime_type'],
+                'size' => (int) $row['size_bytes'],
+                'createdAt' => (int) $row['created_at'],
+            ];
+        }, $items),
+    ]);
+}
+
+if ($method === 'POST' && $route === '/uploads') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+
+    if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
+        sendJson(422, ['error' => 'Missing multipart file field.']);
+    }
+
+    $file = $_FILES['file'];
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        sendJson(422, ['error' => 'File upload failed.']);
+    }
+
+    $maxBytes = (int) ($config['upload_max_bytes'] ?? 10485760);
+    $sizeBytes = (int) ($file['size'] ?? 0);
+    if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
+        sendJson(422, ['error' => 'File size must be between 1 byte and ' . $maxBytes . ' bytes.']);
+    }
+
+    $originalName = basename((string) ($file['name'] ?? 'upload.bin'));
+    $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+    $allowedExtensions = [
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        'txt' => 'text/plain',
+        'md' => 'text/markdown',
+        'json' => 'application/json',
+        'csv' => 'text/csv',
+        'pdf' => 'application/pdf',
+    ];
+
+    if (!array_key_exists($ext, $allowedExtensions)) {
+        sendJson(422, ['error' => 'Unsupported file extension.']);
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $detectedMime = (string) $finfo->file((string) $file['tmp_name']);
+    $expectedMime = $allowedExtensions[$ext];
+
+    $textLike = in_array($ext, ['txt', 'md', 'json', 'csv'], true);
+    $mimeOk = $detectedMime === $expectedMime
+        || ($textLike && str_starts_with($detectedMime, 'text/'));
+
+    if (!$mimeOk) {
+        sendJson(422, ['error' => 'File contents do not match allowed MIME type.']);
+    }
+
+    $uploadDir = resolveUploadDir($config);
+    $uploadId = 'upl_' . bin2hex(random_bytes(8));
+    $storedName = $uploadId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+    $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
+
+    if (!move_uploaded_file((string) $file['tmp_name'], $destPath)) {
+        sendJson(500, ['error' => 'Could not save uploaded file.']);
+    }
+
+    $createdAt = nowMs();
+    $ins = $pdo->prepare(
+        'INSERT INTO user_uploads (id, user_id, original_name, stored_name, mime_type, size_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $ins->execute([
+        $uploadId,
+        $auth['user']['id'],
+        mb_substr($originalName, 0, 255),
+        $storedName,
+        $expectedMime,
+        $sizeBytes,
+        $createdAt,
+    ]);
+
+    sendJson(201, [
+        'upload' => [
+            'id' => $uploadId,
+            'name' => $originalName,
+            'mimeType' => $expectedMime,
+            'size' => $sizeBytes,
+            'createdAt' => $createdAt,
+        ],
+    ]);
+}
+
+if (preg_match('#^/uploads/(upl_[a-f0-9]+)$#', $route, $m)) {
+    $uploadId = $m[1];
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+
+    $stmt = $pdo->prepare(
+        'SELECT id, original_name, stored_name, mime_type, size_bytes
+         FROM user_uploads
+         WHERE id = ? AND user_id = ?
+         LIMIT 1'
+    );
+    $stmt->execute([$uploadId, $auth['user']['id']]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        sendJson(404, ['error' => 'File not found.']);
+    }
+
+    $uploadDir = resolveUploadDir($config);
+    $targetPath = realpath($uploadDir . DIRECTORY_SEPARATOR . (string) $row['stored_name']);
+    $isInsideBase = $targetPath !== false
+        && str_starts_with($targetPath, $uploadDir . DIRECTORY_SEPARATOR);
+
+    if ($method === 'DELETE') {
+        if ($isInsideBase && is_file($targetPath)) {
+            unlink($targetPath);
+        }
+        $del = $pdo->prepare('DELETE FROM user_uploads WHERE id = ? AND user_id = ?');
+        $del->execute([$uploadId, $auth['user']['id']]);
+        sendJson(200, ['ok' => true]);
+    }
+
+    if ($method === 'GET') {
+        if (!$isInsideBase || !is_file($targetPath)) {
+            sendJson(404, ['error' => 'Stored file missing on disk.']);
+        }
+        header('Content-Security-Policy: sandbox');
+        header('Content-Type: ' . (string) $row['mime_type']);
+        header('Content-Length: ' . (string) $row['size_bytes']);
+        header('Content-Disposition: inline; filename="' . rawurlencode((string) $row['original_name']) . '"');
+        readfile($targetPath);
+        exit;
+    }
+}
+
+sendJson(404, ['error' => 'Endpoint not found.']);

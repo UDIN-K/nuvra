@@ -1,0 +1,10 @@
+{
+  "name": "nuvra-appwrite-nvidia-proxy",
+  "version": "1.0.0",
+  "description": "Appwrite Node.js Function proxy for NVIDIA NIM chat completions and model discovery",
+  "main": "src/main.js",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

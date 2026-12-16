@@ -1,0 +1,193 @@
+export type AppwriteConnectionMode = 'preview' | 'function-url' | 'appwrite-sdk';
+
+export interface AppwriteConfig {
+  mode: AppwriteConnectionMode;
+  functionUrl: string;
+  endpoint: string;
+  projectId: string;
+  functionId: string;
+}
+
+export type ResponseStyleId =
+  | 'normal'
+  | 'concise'
+  | 'explanatory'
+  | 'formal'
+  | 'indonesian';
+
+export interface ResponseStyle {
+  id: ResponseStyleId;
+  name: string;
+  description: string;
+  instruction: string;
+}
+
+export type AiModeId =
+  | 'standard'
+  | 'self-improve'
+  | 'agentic-code'
+  | 'architect'
+  | 'research';
+
+export interface AiModeOption {
+  id: AiModeId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  instruction: string;
+}
+
+export type EffortLevel = 'low' | 'medium' | 'high' | 'max';
+
+export interface EffortLevelOption {
+  id: EffortLevel;
+  name: string;
+  description: string;
+  recommendedMaxTokens: number;
+  recommendedTemperature: number;
+  instruction: string;
+}
+
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  category: 'Coding' | 'Writing' | 'Architecture' | 'Custom';
+  description: string;
+  prompt: string;
+  systemPrompt?: string;
+  isCustom?: boolean;
+}
+
+export interface NvidiaModel {
+  id: string;
+  name: string;
+  provider: string;
+  contextWindow: string;
+  description: string;
+  supportsReasoning?: boolean;
+  speedTag: string;
+}
+
+export interface AttachmentFile {
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  kind?: 'text' | 'image';
+  content: string;
+  dataUrl?: string;
+}
+
+export interface ArtifactItem {
+  id: string;
+  title: string;
+  language: string;
+  content: string;
+  previewable: boolean;
+}
+
+export interface MessageVariant {
+  content: string;
+  reasoning?: string;
+  modelId?: string;
+  durationMs?: number;
+  isError?: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  reasoning?: string;
+  attachments?: AttachmentFile[];
+  modelId?: string;
+  createdAt: number;
+  durationMs?: number;
+  sourceMode?: AppwriteConnectionMode;
+  isError?: boolean;
+  variants?: MessageVariant[];
+  activeVariantIndex?: number;
+}
+
+export type SkillCategory =
+  | 'Agentic AI'
+  | 'Coding & Workflows'
+  | 'DevOps & Infra'
+  | 'Security & Review'
+  | 'NVIDIA & AI'
+  | 'Finance & Business'
+  | 'Memory & Docs'
+  | 'Research & Strategy'
+  | 'Custom';
+
+export type SkillTrustLevel = 'Official' | 'Verified' | 'Community' | 'Custom';
+
+export interface HermesSkill {
+  id: string;
+  slug: string;
+  name: string;
+  source: string;
+  trust: SkillTrustLevel;
+  category: SkillCategory;
+  stars?: number;
+  description: string;
+  instructions: string;
+  installCommand?: string;
+  marketplaceUrl?: string;
+  sourceUrl?: string;
+  isCustom?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  modelId: string;
+  styleId: ResponseStyleId;
+  aiMode: AiModeId;
+  effortLevel: EffortLevel;
+  extendedThinking: boolean;
+  activeSkillIds: string[];
+  pinned?: boolean;
+  systemPrompt: string;
+  temperature: number;
+  maxTokens: number;
+  messages: ChatMessage[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StarterPrompt {
+  id: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+  recommendedModelId?: string;
+}
+
+export type CpanelSyncMode = 'local-fallback' | 'cpanel-api';
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: 'user' | 'admin';
+  avatarColor: string;
+  createdAt: number;
+}
+
+export interface AuthSession {
+  token: string;
+  user: UserAccount;
+  source: CpanelSyncMode;
+  expiresAt?: number;
+}
+
+export interface CpanelSyncConfig {
+  mode: CpanelSyncMode;
+  apiBaseUrl: string;
+  autoSync: boolean;
+  lastSyncedAt?: number;
+}
+
+export type SyncStateStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
+

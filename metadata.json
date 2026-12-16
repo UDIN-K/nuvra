@@ -1,0 +1,6 @@
+{
+  "name": "Nuvra Studio",
+  "description": "Static AI workspace inspired by Claude, powered by Appwrite Functions and NVIDIA NIM models.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
