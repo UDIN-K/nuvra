@@ -73,9 +73,10 @@ export interface AttachmentFile {
   name: string;
   size: number;
   mimeType: string;
-  kind?: 'text' | 'image';
+  kind?: 'text' | 'image' | 'document';
   content: string;
   dataUrl?: string;
+  meta?: string;
 }
 
 export interface ArtifactItem {
@@ -84,6 +85,14 @@ export interface ArtifactItem {
   language: string;
   content: string;
   previewable: boolean;
+  /** False while the code fence is still streaming or was truncated before closing. */
+  isComplete?: boolean;
+  /** Sibling CSS blocks from the same message auto-inlined into HTML live preview. */
+  extraCss?: string[];
+  /** Sibling JS blocks from the same message auto-inlined into HTML live preview. */
+  extraJs?: string[];
+  /** Block index in parseMarkdownBlocks for reliable inline preview matching. */
+  blockIndex?: number;
 }
 
 export interface MessageVariant {

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Download,
   LogIn,
   Menu,
   PanelLeft,
@@ -11,6 +10,7 @@ import { AppwriteModal } from './components/AppwriteModal';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { AuthModal } from './components/AuthModal';
 import { ChatComposer } from './components/ChatComposer';
+import { ExportMenu } from './components/ExportMenu';
 import { MessageItem } from './components/MessageItem';
 import { PromptLibraryModal } from './components/PromptLibraryModal';
 import { Sidebar } from './components/Sidebar';
@@ -170,6 +170,13 @@ export default function App() {
 
   const scrollToBottom = useCallback(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, []);
+
+  const handleOpenArtifact = useCallback((artifact: ArtifactItem) => {
+    setActiveArtifact(artifact);
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerWidth < 1380) {
+      setSidebarOpen(false);
+    }
   }, []);
 
   const updateConversation = useCallback(
@@ -372,7 +379,7 @@ export default function App() {
         const artifacts = extractArtifacts(parsedAnswer, assistantMsgId);
         const firstPreviewable = artifacts.find((a) => a.previewable);
         if (firstPreviewable && window.innerWidth >= 1024) {
-          setActiveArtifact(firstPreviewable);
+          handleOpenArtifact(firstPreviewable);
         }
       } catch (err) {
         const isAbort = (err as Error)?.name === 'AbortError';
@@ -418,7 +425,7 @@ export default function App() {
         setStreamingMessageId(null);
       }
     },
-    [appwriteConfig, scrollToBottom, updateConversation]
+    [appwriteConfig, handleOpenArtifact, scrollToBottom, updateConversation]
   );
 
   const handleSend = useCallback(
@@ -552,22 +559,6 @@ export default function App() {
   const handleStop = useCallback(() => {
     abortControllerRef.current?.abort();
   }, []);
-
-  const handleExportMarkdown = useCallback(() => {
-    if (!activeConversation || activeConversation.messages.length === 0) return;
-    const md = exportConversationToMarkdown(activeConversation);
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const safeTitle = activeConversation.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '');
-    a.download = `${safeTitle || 'chat'}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [activeConversation]);
 
   const handleCopyText = useCallback((text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -1042,15 +1033,20 @@ export default function App() {
 
             <div className="flex items-center gap-2 shrink-0">
               {!isEmpty && (
-                <button
-                  type="button"
-                  onClick={handleExportMarkdown}
-                  aria-label="Export conversation as Markdown"
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Export</span>
-                </button>
+                <ExportMenu
+                  formats={['pdf', 'docx', 'pptx', 'xlsx', 'md']}
+                  align="right"
+                  variant="header"
+                  hideLabelOnMobile
+                  ariaLabel="Export conversation as PDF, Word, PowerPoint, Excel, or Markdown"
+                  getPayload={() => ({
+                    title: activeConversation.title || 'Nuvra Conversation',
+                    subtitle: activeModel
+                      ? `Conversation · ${activeModel.name} · Nuvra Studio`
+                      : 'Conversation · Nuvra Studio',
+                    markdown: exportConversationToMarkdown(activeConversation),
+                  })}
+                />
               )}
 
               <button
@@ -1189,13 +1185,14 @@ export default function App() {
                       key={msg.id}
                       message={msg}
                       models={models}
+                      theme={theme}
                       isStreaming={streamingMessageId === msg.id}
                       isLastAssistant={msg.id === lastAssistantId}
                       onCopy={handleCopyText}
                       onRegenerate={handleRegenerate}
                       onSwitchVariant={handleSwitchVariant}
                       onEditUserMessage={handleEditUserMessage}
-                      onOpenArtifact={(art) => setActiveArtifact(art)}
+                      onOpenArtifact={handleOpenArtifact}
                     />
                   ))}
                   <div ref={threadEndRef} className="h-2" />
@@ -1268,6 +1265,7 @@ export default function App() {
           <ArtifactPanel
             key={activeArtifact.id}
             artifact={activeArtifact}
+            theme={theme}
             onClose={() => setActiveArtifact(null)}
           />
         )}

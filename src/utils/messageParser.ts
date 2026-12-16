@@ -42,33 +42,285 @@ export function parseThinkTags(rawText: string): ParsedThinkResult {
   };
 }
 
-const PREVIEWABLE_LANGUAGES = new Set(['html', 'htm', 'svg']);
+export type MarkdownBlock =
+  | { type: 'heading'; level: 1 | 2 | 3 | 4; text: string }
+  | { type: 'paragraph'; text: string }
+  | {
+      type: 'code';
+      language: string;
+      code: string;
+      meta?: string;
+      isComplete?: boolean;
+      artifactIndex?: number;
+    }
+  | { type: 'blockquote'; text: string }
+  | { type: 'ul'; items: string[] }
+  | { type: 'ol'; items: string[] }
+  | { type: 'table'; headers: string[]; rows: string[][] }
+  | { type: 'hr' };
+
+export const VISUAL_PREVIEW_LANGUAGES = new Set(['html', 'svg', 'mermaid']);
+
+const PREVIEWABLE_LANGUAGES = new Set([
+  'html',
+  'htm',
+  'svg',
+  'mermaid',
+  'markdown',
+  'md',
+  'document',
+  'slides',
+  'slide',
+  'csv',
+]);
+
+function looksLikeSvg(code: string): boolean {
+  return /^\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:<!doctype\s+svg[^>]*>\s*)?<svg[\s>]/i.test(code);
+}
+
+function looksLikeHtml(code: string): boolean {
+  const trimmed = code.trim();
+  if (!trimmed) return false;
+  if (/^(?:<!doctype\s+html\b|<html[\s>])/i.test(trimmed)) return true;
+  if (
+    /^<(?:div|section|main|article|header|footer|nav|form|table|canvas|style|button|aside|figure|dialog|details|ul|ol|h[1-6]|p)\b/i.test(
+      trimmed
+    ) &&
+    /<\/(?:div|section|main|article|header|footer|nav|form|table|canvas|style|button|aside|figure|dialog|details|ul|ol|h[1-6]|p|body|html)>/i.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeMermaid(code: string): boolean {
+  return /^\s*(?:%%[^\n]*\n\s*)*(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|mindmap|timeline|journey|gitGraph|quadrantChart|xychart-beta)\b/.test(
+    code
+  );
+}
+
+function isValidStructuredJson(code: string): boolean {
+  const trimmed = code.trim();
+  if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return false;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed !== null && typeof parsed === 'object';
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Extracts fenced code blocks from markdown text and builds Artifact items
- * for previewable snippets (HTML/SVG) or substantial code blocks (>= 6 lines).
+ * Normalizes fenced language tags and detects mislabeled or untagged HTML/SVG/Mermaid snippets
+ * (e.g. LLMs emitting ```xml containing <svg>, ```svg+xml, ```html5, ``` html, or bare ```).
+ */
+export function normalizeArtifactLanguage(rawLang: string, code: string): string {
+  // Handle info strings like "html:index.html" or "language-svg"
+  const cleaned = (rawLang || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^language-/, '')
+    .split(':')[0]
+    .trim();
+
+  if (cleaned === 'html' || cleaned === 'htm' || cleaned === 'html5' || cleaned === 'xhtml') {
+    return 'html';
+  }
+  if (cleaned === 'svg' || cleaned === 'svg+xml' || cleaned === 'image/svg+xml') {
+    return 'svg';
+  }
+  if (cleaned === 'mermaid' || cleaned === 'mmd') {
+    return 'mermaid';
+  }
+  if (cleaned === 'xml' && looksLikeSvg(code)) {
+    return 'svg';
+  }
+  if (!cleaned || cleaned === 'text' || cleaned === 'txt' || cleaned === 'plaintext' || cleaned === 'code') {
+    if (looksLikeSvg(code)) return 'svg';
+    if (looksLikeHtml(code)) return 'html';
+    if (looksLikeMermaid(code)) return 'mermaid';
+    return 'text';
+  }
+  return cleaned;
+}
+
+function isArtifactPreviewable(lang: string, code: string): boolean {
+  if (PREVIEWABLE_LANGUAGES.has(lang)) return true;
+  if (lang === 'json' && isValidStructuredJson(code) && code.split('\n').length >= 3) {
+    return true;
+  }
+  return false;
+}
+
+function extractTitleFromMeta(meta?: string): string | null {
+  if (!meta) return null;
+  const quoted = meta.match(/(?:title|name|file|filename)\s*=\s*["']([^"']+)["']/i);
+  if (quoted?.[1]?.trim()) return quoted[1].trim().slice(0, 60);
+  const fileMatch = meta.match(
+    /(?:^|[\s:])([a-zA-Z0-9._/-]+\.(?:html?|svg|css|js|ts|tsx|jsx|mmd|mermaid|md|csv|json|py))\b/i
+  );
+  if (fileMatch?.[1]) {
+    const base = fileMatch[1].split('/').pop() || fileMatch[1];
+    return base.slice(0, 60);
+  }
+  return null;
+}
+
+function inferArtifactTitle(lang: string, code: string, index: number, meta?: string): string {
+  if (lang === 'html' || lang === 'htm') {
+    const titleMatch = code.match(/<title>([^<]+)<\/title>/i);
+    if (titleMatch?.[1]?.trim()) return titleMatch[1].trim().slice(0, 60);
+    const metaTitle = extractTitleFromMeta(meta);
+    if (metaTitle) return metaTitle;
+    const h1Match = code.match(/<h1\b[^>]*>([^<]{2,60})<\/h1>/i);
+    if (h1Match?.[1]?.trim()) return h1Match[1].trim();
+    return `HTML Preview ${index}`;
+  }
+  if (lang === 'svg') {
+    const titleMatch = code.match(/<title>([^<]+)<\/title>/i);
+    if (titleMatch?.[1]?.trim()) return titleMatch[1].trim().slice(0, 60);
+    const ariaMatch = code.match(/<svg\b[^>]*aria-label=["']([^"']{2,60})["']/i);
+    if (ariaMatch?.[1]?.trim()) return ariaMatch[1].trim();
+    const metaTitle = extractTitleFromMeta(meta);
+    if (metaTitle) return metaTitle;
+    return `Vector Graphic ${index}`;
+  }
+  if (lang === 'mermaid') {
+    const titleLine = code.match(/^\s*title\s+(.+)$/im) || code.match(/^\s*%%\s*(.{3,60})$/m);
+    if (titleLine?.[1]?.trim()) return titleLine[1].trim().slice(0, 60);
+    if (/^\s*sequenceDiagram\b/m.test(code)) return `Sequence Diagram ${index}`;
+    if (/^\s*erDiagram\b/m.test(code)) return `ER Diagram ${index}`;
+    if (/^\s*gantt\b/m.test(code)) return `Gantt Chart ${index}`;
+    if (/^\s*mindmap\b/m.test(code)) return `Mindmap ${index}`;
+    if (/^\s*classDiagram\b/m.test(code)) return `Class Diagram ${index}`;
+    if (/^\s*stateDiagram\b/m.test(code)) return `State Diagram ${index}`;
+    return `Mermaid Diagram ${index}`;
+  }
+  if (lang === 'markdown' || lang === 'md' || lang === 'document') {
+    const hMatch = code.match(/^#\s+(.+)$/m);
+    return hMatch?.[1]?.trim().slice(0, 60) || `Document ${index}`;
+  }
+  if (lang === 'slides' || lang === 'slide') {
+    const hMatch = code.match(/^#{1,2}\s+(.+)$/m);
+    return hMatch?.[1]?.trim().slice(0, 60) || `Slide Deck ${index}`;
+  }
+  if (lang === 'csv') {
+    return extractTitleFromMeta(meta) || `Spreadsheet ${index}`;
+  }
+  if (lang === 'json') {
+    return extractTitleFromMeta(meta) || `JSON Data ${index}`;
+  }
+  const metaTitle = extractTitleFromMeta(meta);
+  if (metaTitle) return metaTitle;
+  const langLabel = lang ? lang.toUpperCase() : 'Code';
+  return `${langLabel} Snippet ${index}`;
+}
+
+function shouldBundleCssIntoHtml(html: string, cssBlock: { code: string; meta?: string }): boolean {
+  // Explicit relative stylesheet link in HTML
+  if (/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["'](?!https?:\/\/|\/\/|data:|blob:)/i.test(html)) {
+    return true;
+  }
+  if (/<link\b[^>]*href=["'](?!https?:\/\/|\/\/|data:|blob:)[^"']+\.css["']/i.test(html)) {
+    return true;
+  }
+  if (cssBlock.meta && /\.css\b/i.test(cssBlock.meta)) {
+    return true;
+  }
+  // If HTML has no inline <style>, pair a sibling CSS block when it has standard CSS rules
+  if (!/<style[\s>]/i.test(html) && /\{[\s\S]*:[\s\S]*\}/.test(cssBlock.code)) {
+    return true;
+  }
+  return false;
+}
+
+function shouldBundleJsIntoHtml(html: string, jsBlock: { code: string; meta?: string }): boolean {
+  // Explicit relative script src in HTML
+  if (/<script\b[^>]*src=["'](?!https?:\/\/|\/\/|data:|blob:)[^"']+["']/i.test(html)) {
+    return true;
+  }
+  // Ignore obvious Node/server scripts
+  if (/\b(?:require\(|module\.exports|process\.env|import\s+.+\s+from\s+['"][^.])/.test(jsBlock.code)) {
+    return false;
+  }
+  // Pair browser DOM script when HTML has no inline script body
+  const hasInlineScript = /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i.test(html);
+  const looksLikeDomJs =
+    /\b(?:document\.|window\.|getElementById|querySelector|addEventListener|getContext)\b/.test(
+      jsBlock.code
+    );
+  return !hasInlineScript && looksLikeDomJs;
+}
+
+/**
+ * Extracts code & visual artifacts from markdown using the same scanner as `parseMarkdownBlocks`,
+ * ensuring exact matching, support for unclosed/streaming/truncated fences, raw unfenced SVG/HTML,
+ * mislabeled language tags, and auto-bundled sibling CSS/JS for HTML previews.
  */
 export function extractArtifacts(markdown: string, messageId: string): ArtifactItem[] {
+  const blocks = parseMarkdownBlocks(markdown);
+  const codeEntries: Array<{
+    blockIndex: number;
+    lang: string;
+    rawLang: string;
+    code: string;
+    meta?: string;
+    isComplete: boolean;
+  }> = [];
+
+  blocks.forEach((block, blockIndex) => {
+    if (block.type !== 'code') return;
+    const code = block.code.trimEnd();
+    const lang = normalizeArtifactLanguage(block.language, code);
+    codeEntries.push({
+      blockIndex,
+      lang,
+      rawLang: block.language,
+      code,
+      meta: block.meta,
+      isComplete: block.isComplete !== false,
+    });
+  });
+
+  const htmlEntries = codeEntries.filter((e) => e.lang === 'html');
+  const cssEntries = codeEntries.filter((e) => e.lang === 'css');
+  const jsEntries = codeEntries.filter((e) => e.lang === 'js' || e.lang === 'javascript');
+
   const artifacts: ArtifactItem[] = [];
-  const fenceRegex = /```([a-zA-Z0-9_-]*)(?:[^\n]*)\n([\s\S]*?)```/g;
-  let match: RegExpExecArray | null;
   let index = 0;
 
-  while ((match = fenceRegex.exec(markdown)) !== null) {
-    const rawLang = (match[1] || 'text').toLowerCase();
-    const code = match[2].trimEnd();
-    const lineCount = code.split('\n').length;
-    const isPreviewable = PREVIEWABLE_LANGUAGES.has(rawLang);
+  for (const entry of codeEntries) {
+    const lineCount = entry.code ? entry.code.split('\n').length : 0;
+    const isPreviewable = isArtifactPreviewable(entry.lang, entry.code);
 
     if (isPreviewable || lineCount >= 6) {
       index += 1;
-      const title = inferArtifactTitle(rawLang, code, index);
+      let extraCss: string[] | undefined;
+      let extraJs: string[] | undefined;
+
+      if (entry.lang === 'html' && htmlEntries.length <= 2) {
+        const matchedCss = cssEntries
+          .filter((c) => c.code.trim() && shouldBundleCssIntoHtml(entry.code, c))
+          .map((c) => c.code);
+        const matchedJs = jsEntries
+          .filter((j) => j.code.trim() && shouldBundleJsIntoHtml(entry.code, j))
+          .map((j) => j.code);
+        if (matchedCss.length > 0) extraCss = matchedCss;
+        if (matchedJs.length > 0) extraJs = matchedJs;
+      }
+
       artifacts.push({
         id: `${messageId}-artifact-${index}`,
-        title,
-        language: rawLang || 'text',
-        content: code,
+        title: inferArtifactTitle(entry.lang, entry.code, index, entry.meta),
+        language: entry.lang || 'text',
+        content: entry.code,
         previewable: isPreviewable,
+        isComplete: entry.isComplete,
+        extraCss,
+        extraJs,
+        blockIndex: entry.blockIndex,
       });
     }
   }
@@ -76,37 +328,14 @@ export function extractArtifacts(markdown: string, messageId: string): ArtifactI
   return artifacts;
 }
 
-function inferArtifactTitle(lang: string, code: string, index: number): string {
-  if (lang === 'html' || lang === 'htm') {
-    const titleMatch = code.match(/<title>([^<]+)<\/title>/i);
-    if (titleMatch?.[1]) {
-      return titleMatch[1].trim();
-    }
-    return `Interactive HTML Preview ${index}`;
-  }
-  if (lang === 'svg') {
-    return `Vector Graphic ${index}`;
-  }
-  const langLabel = lang ? lang.toUpperCase() : 'Code';
-  return `${langLabel} Snippet ${index}`;
-}
-
-export type MarkdownBlock =
-  | { type: 'heading'; level: 1 | 2 | 3 | 4; text: string }
-  | { type: 'paragraph'; text: string }
-  | { type: 'code'; language: string; code: string; artifactIndex?: number }
-  | { type: 'blockquote'; text: string }
-  | { type: 'ul'; items: string[] }
-  | { type: 'ol'; items: string[] }
-  | { type: 'table'; headers: string[]; rows: string[][] }
-  | { type: 'hr' };
-
 /**
  * Parses markdown into structured blocks without executing HTML,
- * supporting headings, lists, tables, blockquotes, horizontal rules, and code fences.
+ * supporting headings, lists, tables, blockquotes, horizontal rules,
+ * fenced code blocks (backticks/tildes, >= 3 chars, spaces/info strings, unclosed streaming fences),
+ * and standalone unfenced `<svg>...</svg>` or `<!doctype html>...</html>` blocks.
  */
 export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
-  const lines = input.replace(/\r\n/g, '\n').split('\n');
+  const lines = (input || '').replace(/\r\n/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
   let i = 0;
 
@@ -119,23 +348,88 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
       continue;
     }
 
-    // Fenced code block (also handles unclosed fences while streaming)
-    const fenceStart = trimmed.match(/^```([a-zA-Z0-9_-]*)/);
+    // Fenced code block (supports ```, ````, ~~~, optional space after fence, and info string metadata)
+    const fenceStart = trimmed.match(/^(`{3,}|~{3,})\s*([^\s]*)?(?:\s+(.*))?$/);
     if (fenceStart) {
-      const language = (fenceStart[1] || 'text').toLowerCase();
+      const fenceChars = fenceStart[1];
+      const fenceChar = fenceChars[0];
+      const fenceLen = fenceChars.length;
+      const rawToken = (fenceStart[2] || '').trim();
+      const restMeta = (fenceStart[3] || '').trim();
+      const language = rawToken ? rawToken.toLowerCase().split(':')[0] : 'text';
+      const meta = [rawToken.includes(':') ? rawToken : '', restMeta]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+      const closePattern = new RegExp(`^\\${fenceChar}{${fenceLen},}\\s*$`);
       const codeLines: string[] = [];
+      let isComplete = false;
       i += 1;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+      while (i < lines.length) {
+        if (closePattern.test(lines[i].trim())) {
+          isComplete = true;
+          i += 1;
+          break;
+        }
         codeLines.push(lines[i]);
-        i += 1;
-      }
-      if (i < lines.length && lines[i].trim().startsWith('```')) {
         i += 1;
       }
       blocks.push({
         type: 'code',
-        language,
+        language: language || 'text',
         code: codeLines.join('\n'),
+        meta: meta || undefined,
+        isComplete,
+      });
+      continue;
+    }
+
+    // Standalone unfenced <svg>...</svg> block (when a model forgets triple backticks)
+    if (
+      /^<svg[\s>]/i.test(trimmed) ||
+      (/^<\?xml\b/i.test(trimmed) &&
+        (/<svg[\s>]/i.test(trimmed) ||
+          (i + 1 < lines.length && /<svg[\s>]/i.test(lines[i + 1].trim()))))
+    ) {
+      const svgLines: string[] = [];
+      let isComplete = false;
+      while (i < lines.length) {
+        svgLines.push(lines[i]);
+        if (/<\/svg\s*>/i.test(lines[i])) {
+          isComplete = true;
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      blocks.push({
+        type: 'code',
+        language: 'svg',
+        code: svgLines.join('\n'),
+        isComplete,
+      });
+      continue;
+    }
+
+    // Standalone unfenced <!doctype html>...</html> or <html>...</html> block
+    if (/^(?:<!doctype\s+html\b|<html[\s>])/i.test(trimmed)) {
+      const htmlLines: string[] = [];
+      let isComplete = false;
+      while (i < lines.length) {
+        htmlLines.push(lines[i]);
+        if (/<\/html\s*>/i.test(lines[i])) {
+          isComplete = true;
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      blocks.push({
+        type: 'code',
+        language: 'html',
+        code: htmlLines.join('\n'),
+        isComplete,
       });
       continue;
     }
@@ -213,7 +507,9 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
       const nextTrim = lines[i].trim();
       if (
         !nextTrim ||
-        nextTrim.startsWith('```') ||
+        /^(`{3,}|~{3,})/.test(nextTrim) ||
+        /^<svg[\s>]/i.test(nextTrim) ||
+        /^(?:<!doctype\s+html\b|<html[\s>])/i.test(nextTrim) ||
         /^#{1,4}\s+/.test(nextTrim) ||
         nextTrim.startsWith('>') ||
         /^[-*+]\s+/.test(nextTrim) ||

@@ -1,18 +1,41 @@
-import React, { useState } from 'react';
-import { Check, Copy, PanelRightOpen } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Braces,
+  Check,
+  Code2,
+  Copy,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  GitBranch,
+  Globe,
+  Image as ImageIcon,
+  Maximize2,
+  PanelRightOpen,
+  Presentation,
+  RotateCw,
+} from 'lucide-react';
 import type { ArtifactItem } from '../types/chat';
-import { parseMarkdownBlocks } from '../utils/messageParser';
+import { parseMarkdownBlocks, VISUAL_PREVIEW_LANGUAGES } from '../utils/messageParser';
+import { ArtifactPreviewFrame } from './ArtifactPreviewFrame';
 
 interface MarkdownRendererProps {
   content: string;
   artifacts?: ArtifactItem[];
   onOpenArtifact?: (artifact: ArtifactItem) => void;
+  isStreaming?: boolean;
+  theme?: 'light' | 'dark';
+  /** Prevents nested inline artifact frames when rendering a document/markdown artifact preview. */
+  disableInlineArtifacts?: boolean;
 }
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   artifacts = [],
   onOpenArtifact,
+  isStreaming = false,
+  theme = 'light',
+  disableInlineArtifacts = false,
 }) => {
   const blocks = parseMarkdownBlocks(content);
 
@@ -124,9 +147,23 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
         }
 
         if (block.type === 'code') {
-          const matchingArtifact = artifacts.find(
-            (a) => a.content.trim() === block.code.trim()
-          );
+          const matchingArtifact = disableInlineArtifacts
+            ? undefined
+            : artifacts.find((a) => a.blockIndex === idx) ||
+              artifacts.find((a) => a.content.trim() === block.code.trim());
+
+          if (!disableInlineArtifacts && matchingArtifact?.previewable) {
+            return (
+              <InlineArtifactCard
+                key={matchingArtifact.id}
+                artifact={matchingArtifact}
+                isStreaming={isStreaming}
+                theme={theme}
+                onOpenArtifact={onOpenArtifact}
+              />
+            );
+          }
+
           return (
             <CodeBlock
               key={idx}
@@ -140,6 +177,193 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
         return null;
       })}
+    </div>
+  );
+};
+
+function getArtifactIcon(lang: string): React.FC<{ className?: string }> {
+  if (lang === 'html' || lang === 'htm') return Globe;
+  if (lang === 'svg') return ImageIcon;
+  if (lang === 'mermaid') return GitBranch;
+  if (lang === 'slides' || lang === 'slide') return Presentation;
+  if (lang === 'csv') return FileSpreadsheet;
+  if (lang === 'json') return Braces;
+  if (lang === 'document' || lang === 'markdown' || lang === 'md') return FileText;
+  return Code2;
+}
+
+interface InlineArtifactCardProps {
+  artifact: ArtifactItem;
+  isStreaming: boolean;
+  theme: 'light' | 'dark';
+  onOpenArtifact?: (artifact: ArtifactItem) => void;
+}
+
+const InlineArtifactCard: React.FC<InlineArtifactCardProps> = ({
+  artifact,
+  isStreaming,
+  theme,
+  onOpenArtifact,
+}) => {
+  const isVisual = VISUAL_PREVIEW_LANGUAGES.has(artifact.language);
+  const stillStreamingThisBlock = isStreaming && artifact.isComplete === false;
+  const isTruncated = !isStreaming && artifact.isComplete === false;
+
+  const [tab, setTab] = useState<'preview' | 'code'>(
+    stillStreamingThisBlock ? 'code' : 'preview'
+  );
+  const [userToggled, setUserToggled] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Flip automatically from Code -> Preview once a streaming fence completes (unless user clicked manually)
+  useEffect(() => {
+    if (userToggled) return;
+    setTab(stillStreamingThisBlock ? 'code' : 'preview');
+  }, [stillStreamingThisBlock, userToggled]);
+
+  const Icon = getArtifactIcon(artifact.language);
+  const lineCount = artifact.content ? artifact.content.split('\n').length : 0;
+  const hasBundled = Boolean(artifact.extraCss?.length || artifact.extraJs?.length);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(artifact.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs dark:border-zinc-800 dark:bg-[#16181B]">
+      {/* Artifact Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/90 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/80">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-600/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
+            <Icon className="h-3.5 w-3.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {artifact.title}
+              </span>
+              <span className="shrink-0 font-mono text-[10px] uppercase text-zinc-500 dark:text-zinc-400">
+                {artifact.language}
+                {hasBundled ? ' +CSS/JS' : ''}
+              </span>
+              {stillStreamingThisBlock && (
+                <span className="shrink-0 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                  Generating…
+                </span>
+              )}
+              {isTruncated && (
+                <span className="shrink-0 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                  Truncated
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center rounded-lg bg-zinc-200/75 p-0.5 dark:bg-zinc-800">
+            <button
+              type="button"
+              onClick={() => {
+                setUserToggled(true);
+                setTab('preview');
+              }}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                tab === 'preview'
+                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-white'
+                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+              <span>Preview</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUserToggled(true);
+                setTab('code');
+              }}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                tab === 'code'
+                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-white'
+                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+              <span>Code</span>
+            </button>
+          </div>
+
+          {tab === 'preview' && isVisual && (
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              aria-label="Reload preview"
+              title="Reload preview"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              <RotateCw className="h-3 w-3" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label={`Copy ${artifact.language} code`}
+            title="Copy code"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+          >
+            {copied ? (
+              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </button>
+
+          {onOpenArtifact && (
+            <button
+              type="button"
+              onClick={() => onOpenArtifact(artifact)}
+              aria-label={`Expand ${artifact.title}`}
+              title="Open in side panel"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-600/10 dark:text-emerald-400 dark:hover:bg-emerald-500/15 whitespace-nowrap"
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span className="hidden sm:inline">Expand</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      {tab === 'preview' ? (
+        <ArtifactPreviewFrame
+          artifact={artifact}
+          mode="inline"
+          theme={theme}
+          reloadKey={reloadKey}
+          renderMarkdown={(md) => (
+            <MarkdownRenderer content={md} disableInlineArtifacts theme={theme} />
+          )}
+        />
+      ) : (
+        <div className="bg-zinc-950">
+          <pre className="max-h-[380px] overflow-auto p-3.5 font-mono text-[13px] leading-relaxed text-zinc-100">
+            <code>{artifact.content}</code>
+          </pre>
+          <div className="flex items-center justify-between border-t border-zinc-800/80 px-3.5 py-1 text-[10px] font-mono text-zinc-500">
+            <span>{lineCount} lines</span>
+            {stillStreamingThisBlock && <span>Preview will open automatically when finished</span>}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

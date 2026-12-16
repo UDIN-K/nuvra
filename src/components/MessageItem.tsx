@@ -12,12 +12,19 @@ import {
 } from 'lucide-react';
 import { NVIDIA_MODELS } from '../data/models';
 import type { ArtifactItem, ChatMessage, NvidiaModel } from '../types/chat';
+import {
+  extractTablesFromMarkdown,
+  stripInlineMarkdown,
+  type ExportFormat,
+} from '../utils/documentHelpers';
 import { extractArtifacts, parseThinkTags } from '../utils/messageParser';
+import { ExportMenu } from './ExportMenu';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface MessageItemProps {
   message: ChatMessage;
   models?: NvidiaModel[];
+  theme?: 'light' | 'dark';
   isStreaming: boolean;
   isLastAssistant: boolean;
   onCopy: (text: string) => void;
@@ -30,6 +37,7 @@ interface MessageItemProps {
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   models = NVIDIA_MODELS,
+  theme = 'light',
   isStreaming,
   isLastAssistant,
   onCopy,
@@ -59,6 +67,27 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     if (!message.modelId) return '';
     return models.find((m) => m.id === message.modelId)?.name || message.modelId;
   }, [message.modelId, models]);
+
+  const exportTitle = useMemo(() => {
+    const hMatch = answerContent.match(/^#{1,3}\s+(.+)$/m);
+    if (hMatch?.[1]) return stripInlineMarkdown(hMatch[1]).slice(0, 70);
+    const firstLine = answerContent
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('```'));
+    return firstLine ? stripInlineMarkdown(firstLine).slice(0, 60) : 'Nuvra Response';
+  }, [answerContent]);
+
+  const exportFormats = useMemo<ExportFormat[]>(() => {
+    if (message.role !== 'assistant' || !answerContent) return ['pdf', 'docx', 'md'];
+    const looksLikeSlides =
+      /```(?:slides|slide)\b/i.test(answerContent) ||
+      (answerContent.match(/\n---\n/g)?.length || 0) >= 2;
+    const hasTables = extractTablesFromMarkdown(answerContent).length > 0;
+    if (looksLikeSlides) return ['pptx', 'pdf', 'docx', 'xlsx', 'csv', 'md'];
+    if (hasTables) return ['pdf', 'xlsx', 'csv', 'docx', 'pptx', 'md'];
+    return ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'md'];
+  }, [answerContent, message.role]);
 
   const variantCount = message.variants?.length || 0;
   const activeVariantIdx = message.activeVariantIndex ?? 0;
@@ -123,10 +152,15 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       ) : (
                         <span
                           key={att.id}
-                          className="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
                         >
-                          <FileText className="h-3.5 w-3.5" />
-                          <span>{att.name}</span>
+                          <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="max-w-[180px] truncate">{att.name}</span>
+                          {att.meta && (
+                            <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                              {att.meta}
+                            </span>
+                          )}
                         </span>
                       )
                     )}
@@ -222,6 +256,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         <MarkdownRenderer
           content={answerContent}
           artifacts={artifacts}
+          isStreaming={isStreaming}
+          theme={theme}
           onOpenArtifact={onOpenArtifact}
         />
       ) : isStreaming ? (
@@ -230,30 +266,32 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         </div>
       ) : null}
 
-      {/* Artifact Launcher Cards */}
-      {artifacts.length > 0 && !isStreaming && (
+      {/* Artifact Launcher Cards (only for non-previewable code blocks; previewable ones render inline above) */}
+      {!isStreaming && artifacts.some((a) => !a.previewable) && (
         <div className="flex flex-wrap gap-2.5 pt-1">
-          {artifacts.map((artifact) => (
-            <button
-              key={artifact.id}
-              type="button"
-              onClick={() => onOpenArtifact(artifact)}
-              className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-emerald-600/50 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-800 dark:bg-[#1D2024] dark:hover:border-emerald-500/50 dark:hover:bg-zinc-800/80"
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
-                <Code2 className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  {artifact.title}
+          {artifacts
+            .filter((a) => !a.previewable)
+            .map((artifact) => (
+              <button
+                key={artifact.id}
+                type="button"
+                onClick={() => onOpenArtifact(artifact)}
+                className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-emerald-600/50 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-800 dark:bg-[#1D2024] dark:hover:border-emerald-500/50 dark:hover:bg-zinc-800/80"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
+                  <Code2 className="h-4 w-4" />
                 </div>
-                <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {artifact.previewable ? 'Click to preview' : 'Open code artifact'} ·{' '}
-                  <span className="font-mono uppercase">{artifact.language}</span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    {artifact.title}
+                  </div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Open code artifact ·{' '}
+                    <span className="font-mono uppercase">{artifact.language}</span>
+                  </div>
                 </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            ))}
         </div>
       )}
 
@@ -304,6 +342,31 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               </>
             )}
           </button>
+
+          <ExportMenu
+            formats={exportFormats}
+            direction="up"
+            align="left"
+            ariaLabel="Export this response as PDF, Word, Excel, or PowerPoint"
+            getPayload={() => {
+              const primaryDoc =
+                artifacts.length === 1 &&
+                ['document', 'markdown', 'md', 'slides', 'slide', 'csv'].includes(
+                  artifacts[0].language
+                )
+                  ? artifacts[0]
+                  : null;
+              return {
+                title: primaryDoc ? primaryDoc.title : exportTitle,
+                subtitle: modelLabel
+                  ? `Generated by ${modelLabel} · Nuvra Studio`
+                  : 'Nuvra Studio',
+                markdown: primaryDoc ? primaryDoc.content : answerContent,
+                rawContent: primaryDoc ? primaryDoc.content : undefined,
+                rawLanguage: primaryDoc ? primaryDoc.language : undefined,
+              };
+            }}
+          />
 
           {isLastAssistant && (
             <button

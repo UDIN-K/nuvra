@@ -9,6 +9,7 @@ import {
   Feather,
   FileText,
   Gauge,
+  Loader2,
   Paperclip,
   RefreshCw,
   SlidersHorizontal,
@@ -25,6 +26,11 @@ import type {
   ResponseStyleId,
 } from '../types/chat';
 import { generateId } from '../utils/chatStorage';
+import {
+  isSupportedDocumentFile,
+  MAX_TEXT_FILE_BYTES,
+} from '../utils/documentHelpers';
+import { extractDocumentAttachment } from '../utils/documentParser';
 
 interface ChatComposerProps {
   modelId: string;
@@ -99,6 +105,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [modelSearch, setModelSearch] = useState('');
   const [skillSearch, setSkillSearch] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [isReadingFiles, setIsReadingFiles] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -139,23 +147,56 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const processFiles = async (files: File[]) => {
     if (files.length === 0) return;
+    setIsReadingFiles(true);
+    setFileError(null);
     const loaded: AttachmentFile[] = [];
+    const errors: string[] = [];
 
-    for (const file of files.slice(0, 4)) {
-      if (file.size > 2_000_000) continue;
-      if (file.type.startsWith('image/')) {
-        const dataUrl = await readFileAsDataUrl(file);
-        loaded.push({
-          id: generateId('att'),
-          name: file.name,
-          size: file.size,
-          mimeType: file.type,
-          kind: 'image',
-          content: `[Image attached: ${file.name}]`,
-          dataUrl,
-        });
-      } else {
-        if (file.size > 250_000) continue;
+    try {
+      for (const file of files.slice(0, 4)) {
+        const docFormat = isSupportedDocumentFile(file.name, file.type);
+        if (docFormat) {
+          try {
+            const extracted = await extractDocumentAttachment(file);
+            loaded.push({
+              id: generateId('att'),
+              name: file.name,
+              size: file.size,
+              mimeType: file.type || `application/${docFormat}`,
+              kind: 'document',
+              content: extracted.content,
+              meta: extracted.meta,
+            });
+          } catch (err) {
+            errors.push(
+              err instanceof Error ? err.message : `Could not read ${file.name}.`
+            );
+          }
+          continue;
+        }
+
+        if (file.type.startsWith('image/')) {
+          if (file.size > 2_000_000) {
+            errors.push(`${file.name} exceeds the 2 MB image limit.`);
+            continue;
+          }
+          const dataUrl = await readFileAsDataUrl(file);
+          loaded.push({
+            id: generateId('att'),
+            name: file.name,
+            size: file.size,
+            mimeType: file.type,
+            kind: 'image',
+            content: `[Image attached: ${file.name}]`,
+            dataUrl,
+          });
+          continue;
+        }
+
+        if (file.size > MAX_TEXT_FILE_BYTES) {
+          errors.push(`${file.name} exceeds the 250 KB text file limit.`);
+          continue;
+        }
         const content = await file.text();
         loaded.push({
           id: generateId('att'),
@@ -166,10 +207,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           content,
         });
       }
-    }
 
-    if (loaded.length > 0) {
-      setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+      if (loaded.length > 0) {
+        setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+      }
+      if (errors.length > 0) {
+        setFileError(errors.join(' '));
+      }
+    } finally {
+      setIsReadingFiles(false);
     }
   };
 
@@ -188,10 +234,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const handleSubmit = () => {
     const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || isGenerating) return;
+    if ((!trimmed && attachments.length === 0) || isGenerating || isReadingFiles) return;
     onSend(trimmed, attachments);
     setText('');
     setAttachments([]);
+    setFileError(null);
     setOpenMenu('none');
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -240,7 +287,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     );
   }, [installedSkills, skillSearch]);
 
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !isGenerating;
+  const canSend =
+    (text.trim().length > 0 || attachments.length > 0) &&
+    !isGenerating &&
+    !isReadingFiles;
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -713,9 +763,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     className="h-6 w-6 rounded object-cover shrink-0"
                   />
                 ) : (
-                  <FileText className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                  <FileText
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      file.kind === 'document'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-zinc-400'
+                    }`}
+                  />
                 )}
                 <span className="max-w-[140px] truncate">{file.name}</span>
+                {file.meta && (
+                  <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                    {file.meta}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -728,6 +789,30 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </button>
               </div>
             ))}
+          </div>
+        )}
+
+        {isReadingFiles && (
+          <div className="mb-2 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
+            <span>Extracting document text locally…</span>
+          </div>
+        )}
+
+        {fileError && (
+          <div
+            role="alert"
+            className="mb-2 flex items-start justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+          >
+            <span>{fileError}</span>
+            <button
+              type="button"
+              onClick={() => setFileError(null)}
+              aria-label="Dismiss attachment error"
+              className="rounded p-0.5 hover:bg-red-100 dark:hover:bg-red-900/40 shrink-0"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         )}
 
@@ -749,18 +834,23 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.css,.html,.csv,.sql,image/png,image/jpeg,image/webp"
+              accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.css,.html,.csv,.sql,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/png,image/jpeg,image/webp"
               onChange={handleFileSelect}
               className="hidden"
             />
             <button
               type="button"
+              disabled={isReadingFiles}
               onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach file or image"
-              title="Attach file or image"
-              className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+              aria-label="Attach PDF, Office document, text file, or image"
+              title="Attach PDF, DOCX, XLSX, PPTX, code, or image"
+              className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
             >
-              <Paperclip className="h-4 w-4" />
+              {isReadingFiles ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Paperclip className="h-4 w-4" />
+              )}
             </button>
 
             <button

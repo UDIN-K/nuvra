@@ -61,8 +61,8 @@ Most static AI frontends ask you to paste API keys directly into browser `localS
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>Live Split-Pane Artifacts</h3>
-      Automatically extracts fenced <code>html</code> and <code>svg</code> snippets into a sandboxed (<code>sandbox="allow-scripts"</code>) side panel with <strong>Preview / Code</strong> switching, line numbers, clipboard copy, and one-click file download.
+      <h3>Live Split-Pane Artifacts &amp; Exports</h3>
+      Automatically extracts fenced <code>html</code>, <code>svg</code>, <code>document</code>, <code>slides</code>, <code>markdown</code>, and <code>csv</code> snippets into a side panel (with sandboxed <code>iframe</code> for HTML/SVG). Export any reply, artifact, or full conversation directly in the browser to <strong>PDF</strong>, <strong>Word (.docx)</strong>, <strong>PowerPoint (.pptx)</strong>, <strong>Excel (.xlsx)</strong>, <strong>CSV</strong>, or <strong>Markdown</strong> — 100% static with lazy-loaded modules.
     </td>
     <td width="50%" valign="top">
       <h3>Collapsible Reasoning Traces</h3>
@@ -85,8 +85,8 @@ Most static AI frontends ask you to paste API keys directly into browser `localS
       Includes 6 built-in prompt templates plus custom template creation with optional system prompts. Pick from 5 response styles: <code>Normal</code>, <code>Concise</code>, <code>Explanatory</code>, <code>Formal</code>, and <code>Bahasa Indonesia</code>.
     </td>
     <td width="50%" valign="top">
-      <h3>Attachments &amp; Lean Markdown</h3>
-      Attach text/code files (<code>.ts</code>, <code>.tsx</code>, <code>.js</code>, <code>.py</code>, <code>.json</code>, <code>.md</code>, <code>.sql</code>, <code>.csv</code>, <code>.html</code>, <code>.css</code>, <code>.txt</code>) and images (<code>PNG</code>, <code>JPEG</code>, <code>WEBP</code>). Text files are formatted straight into the prompt payload and rendered with a custom zero-bloat Markdown parser.
+      <h3>PDF/Office Uploads &amp; Lean Markdown</h3>
+      Attach <strong>PDF</strong>, <strong>DOCX</strong>, <strong>XLSX</strong>, and <strong>PPTX</strong> files (up to 10 MB, parsed client-side with a bundled <code>pdf.js</code> worker — no backend needed), text/code files (<code>.ts</code>, <code>.tsx</code>, <code>.js</code>, <code>.py</code>, <code>.json</code>, <code>.md</code>, <code>.sql</code>, <code>.csv</code>, <code>.html</code>, <code>.css</code>, <code>.txt</code>), and images (<code>PNG</code>, <code>JPEG</code>, <code>WEBP</code>).
     </td>
   </tr>
 </table>
@@ -242,7 +242,7 @@ Open `http://localhost:3000` — Nuvra Studio starts immediately in **Preview Mo
 | `npm run build` | Build production static bundle into `dist/` |
 | `npm run preview` | Preview the production `dist/` bundle locally |
 | `npm run lint` | Run TypeScript type-checking (`tsc --noEmit`) |
-| `npx tsx --test src/utils/*.test.ts src/services/*.test.ts` | Run the 21 unit tests (parsers, skills, Appwrite &amp; cPanel clients) |
+| `npx tsx --test src/utils/*.test.ts src/services/*.test.ts` | Run the unit tests (parsers, documents, skills, Appwrite &amp; cPanel clients) |
 
 ---
 

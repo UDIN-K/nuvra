@@ -734,7 +734,20 @@ async function simulateNvidiaPreviewStream(
       .join('\n');
   }
 
-  if (activeSkills.length > 0 && !prompt.includes('pomodoro') && !prompt.includes('svg')) {
+  const wantsMermaid =
+    /\b(mermaid|flowchart|sequence|erd|mindmap|gantt|alur kerja)\b/i.test(prompt);
+  const wantsSvg =
+    /\b(svg|logo|vektor|vector|ikon|icon|ilustrasi|diagram)\b/i.test(prompt);
+  const wantsHtml =
+    /\b(pomodoro|timer|html|website|landing page|halaman web|kalkulator|calculator|widget|tombol|komponen ui|card)\b/i.test(
+      prompt
+    );
+  const wantsDoc =
+    /\b(pptx|powerpoint|slide|presentasi|excel|xlsx|spreadsheet|csv|pdf|docx|word|laporan|proposal)\b/i.test(
+      prompt
+    );
+
+  if (activeSkills.length > 0 && !wantsMermaid && !wantsSvg && !wantsHtml && !wantsDoc) {
     const primary = activeSkills[0];
     const skillListMd = activeSkills
       .map((s) => `- **${s.name}** (${s.source}) — ${s.description}`)
@@ -757,8 +770,46 @@ async function simulateNvidiaPreviewStream(
 
       reply = `### Executing with Hermes Skill: \`${primary.name}\`\n\n${skillListMd}\n\n#### Workflow Applied to Your Prompt\n> ${lastUser?.content || '(no prompt text)'}\n\n${checklistLines || 'Applying the active `SKILL.md` instructions cleanly to your request.'}\n\nWhen you connect your **Appwrite Function URL**, this full \`SKILL.md\` specification is automatically injected into the system prompt sent to \`${modelId}\` on **NVIDIA NIM**.`;
     }
-  } else if (prompt.includes('pomodoro') || prompt.includes('timer') || prompt.includes('html')) {
-    reply = `Here is a self-contained Pomodoro Focus Timer artifact. Click **Preview** in the Artifacts panel to test it live.
+  } else if (!hasAttachments && wantsMermaid) {
+    reply = `Berikut diagram alur **Mermaid** yang langsung dirender otomatis — klik **Expand** untuk zoom, ganti background, atau simpan sebagai **PNG / PDF**:
+
+\`\`\`mermaid
+flowchart LR
+  U[Browser / Static SPA] -->|fetch JSON| F[Appwrite Function Proxy]
+  F -->|Bearer NVIDIA_API_KEY| N[NVIDIA NIM API]
+  N -->|Markdown / HTML / SVG| F
+  F -->|Stream SSE| U
+  U -->|Sandboxed iframe| P[Live Artifact Preview]
+  U -->|Client-side engine| E[PDF / DOCX / PPTX / XLSX]
+\`\`\``;
+  } else if (!hasAttachments && wantsSvg && !prompt.includes('pomodoro') && !prompt.includes('timer') && !prompt.includes('html')) {
+    reply = `Here is a crisp vector architecture diagram rendered directly in the sandboxed preview — use **Expand** for zoom, dark/light/grid canvas toggle, or **PNG / PDF** export:
+
+\`\`\`svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="760" height="280">
+  <title>Nuvra Studio Architecture</title>
+  <rect width="760" height="280" rx="16" fill="#fafafa"/>
+  <rect x="28" y="88" width="190" height="104" rx="12" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5"/>
+  <text x="123" y="130" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="600" fill="#18181b">Static Web App</text>
+  <text x="123" y="154" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#71717a">React + Vite</text>
+
+  <line x1="218" y1="140" x2="280" y2="140" stroke="#059669" stroke-width="2"/>
+  <polygon points="280,135 290,140 280,145" fill="#059669"/>
+
+  <rect x="290" y="88" width="190" height="104" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.75"/>
+  <text x="385" y="130" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="600" fill="#18181b">Appwrite Function</text>
+  <text x="385" y="154" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#059669">Holds NVIDIA_API_KEY</text>
+
+  <line x1="480" y1="140" x2="542" y2="140" stroke="#059669" stroke-width="2"/>
+  <polygon points="542,135 552,140 542,145" fill="#059669"/>
+
+  <rect x="552" y="88" width="180" height="104" rx="12" fill="#18181b"/>
+  <text x="642" y="130" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="600" fill="#ffffff">NVIDIA NIM API</text>
+  <text x="642" y="154" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#a1a1aa">Llama 3.3 / DeepSeek R1</text>
+</svg>
+\`\`\``;
+  } else if (!hasAttachments && wantsHtml) {
+    reply = `Here is a self-contained interactive **Focus Timer** widget — try **Start / Reset** right in the live preview, or click **Expand** to test desktop/tablet/mobile widths.
 
 \`\`\`html
 <!doctype html>
@@ -820,33 +871,101 @@ async function simulateNvidiaPreviewStream(
 </body>
 </html>
 \`\`\``;
-  } else if (prompt.includes('svg') || prompt.includes('diagram')) {
-    reply = `Here is a crisp vector architecture diagram showing how your static frontend connects through Appwrite to NVIDIA NIM:
-
-\`\`\`svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="100%" height="100%" style="background:#fafafa;font-family:system-ui,sans-serif">
-  <rect x="28" y="88" width="190" height="104" rx="12" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5"/>
-  <text x="123" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#18181b">Static Web App</text>
-  <text x="123" y="154" text-anchor="middle" font-size="12" fill="#71717a">React + Vite (Appwrite Sites)</text>
-
-  <line x1="218" y1="140" x2="280" y2="140" stroke="#059669" stroke-width="2"/>
-  <polygon points="280,135 290,140 280,145" fill="#059669"/>
-
-  <rect x="290" y="88" width="190" height="104" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.75"/>
-  <text x="385" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#18181b">Appwrite Function</text>
-  <text x="385" y="154" text-anchor="middle" font-size="12" fill="#059669">Holds NVIDIA_API_KEY</text>
-
-  <line x1="480" y1="140" x2="542" y2="140" stroke="#059669" stroke-width="2"/>
-  <polygon points="542,135 552,140 542,145" fill="#059669"/>
-
-  <rect x="552" y="88" width="180" height="104" rx="12" fill="#18181b"/>
-  <text x="642" y="130" text-anchor="middle" font-size="14" font-weight="600" fill="#ffffff">NVIDIA NIM API</text>
-  <text x="642" y="154" text-anchor="middle" font-size="12" fill="#a1a1aa">Llama 3.3 / DeepSeek R1</text>
-</svg>
-\`\`\``;
   } else if (hasAttachments && lastUser?.attachments) {
-    const names = lastUser.attachments.map((a) => a.name).join(', ');
-    reply = `I received your attached file(s): **${names}** under **${modeObj.name}** mode (**${effortObj.name}** effort, max \`${effectiveConfig.maxTokens}\` tokens).\n\nIn **Preview Mode**, local attachments are packaged cleanly into the NVIDIA NIM \`messages\` payload. Connect your **Appwrite Function URL** in the sidebar to run live inference with \`${modelId}\` on these files.`;
+    const details = lastUser.attachments
+      .map((a) => {
+        const tag = a.meta ? ` (${a.meta})` : '';
+        if (a.kind === 'document') {
+          const words = a.content.split(/\s+/).filter(Boolean).length;
+          return `- **${a.name}**${tag} — extracted **${words.toLocaleString('en-US')} words** client-side in your browser.`;
+        }
+        return `- **${a.name}**${tag}`;
+      })
+      .join('\n');
+    const firstDoc = lastUser.attachments.find((a) => a.kind === 'document');
+    const snippet = firstDoc
+      ? `\n\n#### Extracted Preview (\`${firstDoc.name}\`)\n> ${firstDoc.content.slice(0, 320).replace(/\s+/g, ' ').trim()}${firstDoc.content.length > 320 ? '...' : ''}`
+      : '';
+    reply = `I received your attached file(s) under **${modeObj.name}** mode (**${effortObj.name}** effort, max \`${effectiveConfig.maxTokens}\` tokens):\n\n${details}${snippet}\n\nIn **Preview Mode**, extracted document text is packaged directly into the NVIDIA NIM \`messages\` payload — no backend parsing server required. Connect your **Appwrite Function URL** in the sidebar to run live analysis with \`${modelId}\`, or click **Export** below to save this reply as **PDF / DOCX / XLSX / PPTX**.`;
+  } else if (
+    prompt.includes('pptx') ||
+    prompt.includes('powerpoint') ||
+    prompt.includes('slide') ||
+    prompt.includes('presentasi')
+  ) {
+    reply = `Berikut draft presentasi yang siap diekspor langsung ke **PowerPoint (.pptx)** atau **PDF (.pdf)** dari tombol **Export** di panel Artifact maupun di bawah pesan ini:
+
+\`\`\`slides
+# Nuvra Studio
+Open-Source Static AI Workspace for Appwrite & NVIDIA NIM
+
+---
+
+## Why Static-First AI?
+- Zero API secrets shipped inside the browser bundle
+- Deploys anywhere: Appwrite Sites, Vercel, Cloudflare Pages, or cPanel
+- Built-in client-side PDF, DOCX, PPTX, XLSX, and CSV engine
+
+---
+
+## Core Architecture
+| Layer | Technology | Responsibility |
+| --- | --- | --- |
+| Frontend SPA | React 19 + Vite 8 | Chat UI, Hermes Skills, Artifacts & client-side export |
+| Inference Proxy | Appwrite Function | Holds NVIDIA_API_KEY, enforces CORS & secret check |
+| Sync API (Optional) | PHP 8.1 + MySQL | Accounts, workspace sync & MIME-verified uploads |
+
+---
+
+## Next Steps
+- Connect your Appwrite Function URL and click Sync Models
+- Activate relevant Hermes SKILL.md workflows per conversation
+- Export reports, slides, and spreadsheets with one click
+\`\`\``;
+  } else if (
+    prompt.includes('excel') ||
+    prompt.includes('xlsx') ||
+    prompt.includes('spreadsheet') ||
+    prompt.includes('csv')
+  ) {
+    reply = `Data spreadsheet siap diunduh sebagai **Excel (.xlsx)** atau **CSV (.csv)** langsung dari browser — klik **Export** di panel Artifact atau di bawah pesan ini:
+
+\`\`\`csv
+Quarter,Revenue_USD,Expenses_USD,Net_Profit_USD,Growth_Pct
+Q1 2026,48000,31200,16800,12.4
+Q2 2026,56400,33800,22600,17.5
+Q3 2026,64200,36100,28100,13.8
+Q4 2026,75900,39500,36400,18.2
+\`\`\``;
+  } else if (
+    prompt.includes('pdf') ||
+    prompt.includes('docx') ||
+    prompt.includes('word') ||
+    prompt.includes('laporan') ||
+    prompt.includes('proposal')
+  ) {
+    reply = `Dokumen siap diekspor ke **PDF (.pdf)** atau **Word (.docx)** langsung di browser tanpa server tambahan — klik **Export** di panel Artifact di kanan atau di bawah pesan ini:
+
+\`\`\`document
+# Project Proposal: Static AI Workspace
+
+## Executive Summary
+Nuvra Studio enables teams to run an open-source, self-hosted AI agent workspace entirely on static hosting. All API keys remain strictly isolated inside an Appwrite Function proxy, while document generation and parsing run locally in the browser.
+
+## Key Capabilities
+- **Client-Side Document Export**: Generate formatted PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), and CSV files directly via lazy-loaded browser modules.
+- **Document Attachment Reading**: Upload PDF, DOCX, XLSX, and PPTX files (up to 10 MB) and extract text/tables locally before sending prompts.
+- **Hermes Skills & Agent Modes**: Combine 67 portable SKILL.md workflows with 5 AI modes and 4 effort presets.
+
+## Implementation Timeline
+| Phase | Deliverable | Owner | Target |
+| --- | --- | --- | --- |
+| Phase 1 | Static SPA + Preview Mode | Frontend | Week 1 |
+| Phase 2 | Appwrite Function + NVIDIA NIM | Backend | Week 2 |
+| Phase 3 | Document Engine & cPanel Sync | Full-Stack | Week 3 |
+
+> Tip: Switch out of Preview Mode in Appwrite Connection to generate tailored proposals, CVs, and reports with live NVIDIA NIM models.
+\`\`\``;
   } else if (aiModeId === 'self-improve') {
     reply = `### Self-Improve Loop · ${effortObj.name} Effort\n\nPrompt analyzed with \`${modelId}\` (\`max_tokens: ${effectiveConfig.maxTokens}\`, \`temperature: ${effectiveConfig.temperature.toFixed(1)}\`):\n> ${rawPrompt || '(no prompt text)'}\n\n#### 1. Candidate Framing\n- Addresses the core request directly with structured execution boundaries.\n\n#### 2. Self-Critique & Hardening Pass\n- **Edge Cases Checked**: Null/empty inputs, timeout/abort handling, and upstream failure fallback.\n- **Security & Trust Boundary**: Secrets stay isolated inside your Appwrite Function & cPanel config rather than browser bundle.\n\n#### 3. Refined Output\nReady to execute live multi-pass self-refinement as soon as your **Appwrite Function URL** is connected.`;
   } else if (aiModeId === 'agentic-code') {

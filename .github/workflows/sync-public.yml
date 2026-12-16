@@ -1,0 +1,96 @@
+name: Sync to Public Repository
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-public
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: github.event.repository.private == true
+
+    steps:
+      - name: Checkout private repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Push clean snapshot to public repository
+        env:
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          PUBLIC_SYNC_TOKEN: ${{ secrets.PUBLIC_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PUBLIC_REPO}" ]; then
+            echo "::notice::Repository variable PUBLIC_REPO is not set yet; skipping sync."
+            exit 0
+          fi
+
+          if ! [[ "${PUBLIC_REPO}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid PUBLIC_REPO format. Expected owner/repo (e.g. UDIN-K/nuvra)."
+            exit 1
+          fi
+
+          if [ "${PUBLIC_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "::error::PUBLIC_REPO cannot point to the same repository as the source."
+            exit 1
+          fi
+
+          if [ -z "${PUBLIC_SYNC_TOKEN}" ]; then
+            echo "::error::Missing repository secret PUBLIC_SYNC_TOKEN."
+            exit 1
+          fi
+
+          AUTHOR_NAME="$(git log -1 --format='%an')"
+          AUTHOR_EMAIL="$(git log -1 --format='%ae')"
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "${PUBLIC_SYNC_TOKEN}" | base64 -w 0)"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          TARGET_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TARGET_DIR}"' EXIT
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            clone --depth 1 "https://github.com/${PUBLIC_REPO}.git" "${TARGET_DIR}"
+
+          if git -C "${TARGET_DIR}" show-ref --verify --quiet refs/remotes/origin/main; then
+            git -C "${TARGET_DIR}" checkout -B main origin/main
+          else
+            git -C "${TARGET_DIR}" checkout -B main
+          fi
+
+          rsync -a --delete \
+            --exclude='/.git' \
+            --exclude='/.github/workflows/sync-public.yml' \
+            --exclude='/public/assets/aistudio' \
+            --exclude='/bun.lock' \
+            --include='/.env.example' \
+            --exclude='/.env*' \
+            --exclude='/backend/cpanel-php-api/config.php' \
+            --include='/backend/cpanel-php-api/uploads/.htaccess' \
+            --exclude='/backend/cpanel-php-api/uploads/*' \
+            ./ "${TARGET_DIR}/"
+
+          git -C "${TARGET_DIR}" config user.name "${AUTHOR_NAME}"
+          git -C "${TARGET_DIR}" config user.email "${AUTHOR_EMAIL}"
+          git -C "${TARGET_DIR}" add -A
+
+          if git -C "${TARGET_DIR}" diff --cached --quiet; then
+            echo "Public repository is already up to date."
+            exit 0
+          fi
+
+          git log -1 --format='%B' | git -C "${TARGET_DIR}" commit -F -
+          git -C "${TARGET_DIR}" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push origin main
