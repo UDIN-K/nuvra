@@ -72,6 +72,7 @@ jobs:
 
           rsync -a --delete \
             --exclude='/.git' \
+            --exclude='/.aistudio' \
             --exclude='/.github/workflows/sync-public.yml' \
             --exclude='/public/assets/aistudio' \
             --exclude='/bun.lock' \

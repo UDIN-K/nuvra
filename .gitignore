@@ -9,3 +9,5 @@ coverage/
 backend/cpanel-php-api/config.php
 backend/cpanel-php-api/uploads/*
 !backend/cpanel-php-api/uploads/.htaccess
+.aistudio/
+public/assets/aistudio/
