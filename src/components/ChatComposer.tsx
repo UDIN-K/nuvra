@@ -175,21 +175,28 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           continue;
         }
 
-        if (file.type.startsWith('image/')) {
-          if (file.size > 2_000_000) {
-            errors.push(`${file.name} exceeds the 2 MB image limit.`);
+        if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
+          if (file.size > MAX_RAW_IMAGE_BYTES) {
+            errors.push(`${file.name} exceeds the 4 MB image limit.`);
             continue;
           }
-          const dataUrl = await readFileAsDataUrl(file);
-          loaded.push({
-            id: generateId('att'),
-            name: file.name,
-            size: file.size,
-            mimeType: file.type,
-            kind: 'image',
-            content: `[Image attached: ${file.name}]`,
-            dataUrl,
-          });
+          try {
+            const prepared = await compressImageToDataUrl(file);
+            loaded.push({
+              id: generateId('att'),
+              name: file.name,
+              size: prepared.byteSize,
+              mimeType: prepared.mimeType,
+              kind: 'image',
+              content: `[Image attached: ${file.name}]`,
+              dataUrl: prepared.dataUrl,
+              meta: prepared.meta,
+            });
+          } catch (err) {
+            errors.push(
+              err instanceof Error ? err.message : `Could not process ${file.name}.`
+            );
+          }
           continue;
         }
 
@@ -1004,6 +1011,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   );
 };
 
+const MAX_RAW_IMAGE_BYTES = 4_000_000;
+const SMALL_IMAGE_PASSTHROUGH_BYTES = 300_000;
+const MAX_IMAGE_DIMENSION = 1280;
+const MAX_ENCODED_DATA_URL_LENGTH = 2_500_000;
+const DIRECT_RASTER_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
+
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1011,4 +1030,88 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Failed to read image file'));
     reader.readAsDataURL(file);
   });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to decode image file.'));
+    img.src = src;
+  });
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl.length;
+  const b64 = dataUrl.slice(commaIdx + 1);
+  return Math.max(1, Math.floor((b64.length * 3) / 4));
+}
+
+async function compressImageToDataUrl(file: File): Promise<{
+  dataUrl: string;
+  mimeType: string;
+  byteSize: number;
+  meta: string;
+}> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
+    const origW = img.naturalWidth || img.width || 1;
+    const origH = img.naturalHeight || img.height || 1;
+    const maxSide = Math.max(origW, origH);
+
+    if (
+      DIRECT_RASTER_MIME_TYPES.has(file.type.toLowerCase()) &&
+      file.size <= SMALL_IMAGE_PASSTHROUGH_BYTES &&
+      maxSide <= MAX_IMAGE_DIMENSION
+    ) {
+      const dataUrl = await readFileAsDataUrl(file);
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      return {
+        dataUrl,
+        mimeType: file.type.toLowerCase(),
+        byteSize: file.size,
+        meta: `IMG · ${origW}×${origH} · ${kb} KB`,
+      };
+    }
+
+    const scale = maxSide > MAX_IMAGE_DIMENSION ? MAX_IMAGE_DIMENSION / maxSide : 1;
+    const targetW = Math.max(1, Math.round(origW * scale));
+    const targetH = Math.max(1, Math.round(origH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error(`Browser canvas unavailable to process ${file.name}.`);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    let mimeType = 'image/jpeg';
+
+    if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    }
+    if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
+      throw new Error(
+        `${file.name} is still too large after compression. Try a smaller image.`
+      );
+    }
+
+    const byteSize = estimateDataUrlBytes(dataUrl);
+    const kb = Math.max(1, Math.round(byteSize / 1024));
+    return {
+      dataUrl,
+      mimeType,
+      byteSize,
+      meta: `IMG · ${targetW}×${targetH} · ${kb} KB`,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }

@@ -6,6 +6,8 @@ export interface AppwriteConfig {
   endpoint: string;
   projectId: string;
   functionId: string;
+  /** Optional shared secret for X-Proxy-Secret; kept strictly in session memory (never saved to localStorage). */
+  proxySecret?: string;
 }
 
 export type ResponseStyleId =
@@ -65,6 +67,7 @@ export interface NvidiaModel {
   contextWindow: string;
   description: string;
   supportsReasoning?: boolean;
+  supportsVision?: boolean;
   speedTag: string;
 }
 

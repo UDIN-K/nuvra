@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   LogIn,
   Menu,
   PanelLeft,
   Server,
+  X,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { AppwriteModal } from './components/AppwriteModal';
@@ -66,7 +68,9 @@ import {
   saveCustomPrompts,
   saveCustomSkills,
   saveInstalledSkillIds,
+  stripTransientAttachmentData,
   THEME_STORAGE_KEY,
+  type SaveConversationsResult,
 } from './utils/chatStorage';
 import { extractArtifacts, parseThinkTags } from './utils/messageParser';
 
@@ -120,10 +124,12 @@ export default function App() {
   const [prefillPrompt, setPrefillPrompt] = useState<string | undefined>(undefined);
   const [activeArtifact, setActiveArtifact] = useState<ArtifactItem | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const syncTimerRef = useRef<number | null>(null);
+  const dismissedWarningRef = useRef<string | null>(null);
 
   const activeConversation = useMemo(() => {
     return conversations.find((c) => c.id === activeId) || conversations[0];
@@ -150,9 +156,23 @@ export default function App() {
     }
   }, [activeId, activeConversation]);
 
+  const handleSaveConversationsResult = useCallback((res: SaveConversationsResult) => {
+    if (res.ok && !res.trimmed) {
+      dismissedWarningRef.current = null;
+      setStorageWarning((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const nextMsg = res.trimmed
+      ? 'Browser storage is nearly full — older attachment text was trimmed to keep your chats saved.'
+      : res.error || 'Could not save chat history to browser storage.';
+    if (dismissedWarningRef.current !== nextMsg) {
+      setStorageWarning((prev) => (prev === nextMsg ? prev : nextMsg));
+    }
+  }, []);
+
   useEffect(() => {
-    saveConversations(conversations);
-  }, [conversations]);
+    handleSaveConversationsResult(saveConversations(conversations));
+  }, [conversations, handleSaveConversationsResult]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -735,7 +755,7 @@ export default function App() {
     }) => {
       if (merged.conversations.length > 0) {
         setConversations(merged.conversations);
-        saveConversations(merged.conversations);
+        handleSaveConversationsResult(saveConversations(merged.conversations));
       }
       setCustomPrompts(merged.customPrompts);
       saveCustomPrompts(merged.customPrompts);
@@ -744,7 +764,7 @@ export default function App() {
       setInstalledSkillIds(merged.installedSkillIds);
       saveInstalledSkillIds(merged.installedSkillIds);
     },
-    []
+    [handleSaveConversationsResult]
   );
 
   const handlePushSync = useCallback(
@@ -753,7 +773,7 @@ export default function App() {
       const cfg = configOverride || cpanelSyncConfig;
       setSyncStatus('syncing');
       const res = await pushWorkspaceSync(cfg, authSession, {
-        conversations,
+        conversations: stripTransientAttachmentData(conversations),
         customPrompts,
         customSkills,
         installedSkillIds,
@@ -835,10 +855,13 @@ export default function App() {
           pulled.snapshot
         );
         applyMergedSnapshot(merged);
-        await pushWorkspaceSync(cpanelSyncConfig, session, merged);
+        await pushWorkspaceSync(cpanelSyncConfig, session, {
+          ...merged,
+          conversations: stripTransientAttachmentData(merged.conversations),
+        });
       } else {
         await pushWorkspaceSync(cpanelSyncConfig, session, {
-          conversations,
+          conversations: stripTransientAttachmentData(conversations),
           customPrompts,
           customSkills,
           installedSkillIds,
@@ -874,7 +897,7 @@ export default function App() {
     }
     syncTimerRef.current = window.setTimeout(() => {
       void pushWorkspaceSync(cpanelSyncConfig, authSession, {
-        conversations,
+        conversations: stripTransientAttachmentData(conversations),
         customPrompts,
         customSkills,
         installedSkillIds,
@@ -1089,6 +1112,29 @@ export default function App() {
               )}
             </div>
           </header>
+
+          {storageWarning && (
+            <div
+              role="status"
+              className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/35 dark:text-amber-200"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="truncate">{storageWarning}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissedWarningRef.current = storageWarning;
+                  setStorageWarning(null);
+                }}
+                aria-label="Dismiss storage warning"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Chat Viewport */}
           {isEmpty ? (

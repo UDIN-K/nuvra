@@ -173,11 +173,117 @@ export function loadConversations(): Conversation[] {
   }
 }
 
-export function saveConversations(conversations: Conversation[]): void {
+export interface SaveConversationsResult {
+  ok: boolean;
+  trimmed?: boolean;
+  error?: string;
+}
+
+const TRIMMED_ATTACHMENT_LIMIT = 400;
+
+/**
+ * Returns a shallow-cloned conversations list with heavy inline image `dataUrl`
+ * strings removed so `localStorage` and remote workspace snapshots stay compact.
+ * In-memory React state retains `dataUrl` thumbnails for the active session.
+ */
+export function stripTransientAttachmentData(
+  conversations: Conversation[]
+): Conversation[] {
+  return conversations.map((conv) => {
+    let convChanged = false;
+    const nextMessages = conv.messages.map((msg) => {
+      if (!msg.attachments || msg.attachments.length === 0) return msg;
+      let msgChanged = false;
+      const nextAttachments = msg.attachments.map((att) => {
+        if (att.kind === 'image' && att.dataUrl !== undefined) {
+          msgChanged = true;
+          const { dataUrl: _omit, ...rest } = att;
+          return rest;
+        }
+        return att;
+      });
+      if (!msgChanged) return msg;
+      convChanged = true;
+      return { ...msg, attachments: nextAttachments };
+    });
+    return convChanged ? { ...conv, messages: nextMessages } : conv;
+  });
+}
+
+function trimOlderAttachmentText(
+  conversations: Conversation[],
+  preserveCount: number
+): { list: Conversation[]; changed: boolean } {
+  const newestIds = new Set(
+    [...conversations]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, preserveCount)
+      .map((c) => c.id)
+  );
+  let changed = false;
+  const list = conversations.map((conv) => {
+    if (newestIds.has(conv.id)) return conv;
+    return {
+      ...conv,
+      messages: conv.messages.map((msg) => {
+        if (!msg.attachments || msg.attachments.length === 0) return msg;
+        return {
+          ...msg,
+          attachments: msg.attachments.map((att) => {
+            if (att.content.length <= TRIMMED_ATTACHMENT_LIMIT) return att;
+            changed = true;
+            return {
+              ...att,
+              content: `${att.content.slice(0, TRIMMED_ATTACHMENT_LIMIT)}\n\n[Attachment text trimmed to fit browser storage.]`,
+            };
+          }),
+        };
+      }),
+    };
+  });
+  return { list, changed };
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
+export function saveConversations(
+  conversations: Conversation[]
+): SaveConversationsResult {
+  const stripped = stripTransientAttachmentData(conversations);
   try {
-    localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(conversations));
-  } catch {
-    // Ignore storage quota errors cleanly
+    localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(stripped));
+    return { ok: true };
+  } catch (err) {
+    if (isQuotaError(err)) {
+      for (const preserveCount of [1, 0]) {
+        const { list, changed } = trimOlderAttachmentText(stripped, preserveCount);
+        if (!changed) continue;
+        try {
+          localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(list));
+          return { ok: true, trimmed: true };
+        } catch {
+          // Try next fallback level
+        }
+      }
+      return {
+        ok: false,
+        error:
+          'Browser storage is full. Older or current chats could not be saved locally — delete unused chats or export important ones.',
+      };
+    }
+    return {
+      ok: false,
+      error: 'Unable to save chat history to browser storage in this window.',
+    };
   }
 }
 
@@ -186,9 +292,10 @@ export function loadAppwriteConfig(): AppwriteConfig {
     const raw = localStorage.getItem(APPWRITE_CONFIG_STORAGE_KEY);
     if (!raw) return getDefaultAppwriteConfig();
     const parsed = JSON.parse(raw) as Partial<AppwriteConfig>;
+    const { proxySecret: _discarded, ...safeParsed } = parsed;
     return {
       ...getDefaultAppwriteConfig(),
-      ...parsed,
+      ...safeParsed,
     };
   } catch {
     return getDefaultAppwriteConfig();
@@ -197,7 +304,11 @@ export function loadAppwriteConfig(): AppwriteConfig {
 
 export function saveAppwriteConfig(config: AppwriteConfig): void {
   try {
-    localStorage.setItem(APPWRITE_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    const { proxySecret: _omit, ...persistable } = config;
+    localStorage.setItem(
+      APPWRITE_CONFIG_STORAGE_KEY,
+      JSON.stringify(persistable)
+    );
   } catch {
     // Ignore storage quota errors cleanly
   }

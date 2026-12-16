@@ -159,3 +159,163 @@ test('resolveEffectiveInferenceConfig scales token budget and thinking by effort
   assert.equal(max.temperature, 0.4);
   assert.equal(max.forceThinking, true);
 });
+
+test('buildNvidiaPayload formats multimodal image attachments and rejects unsafe image URLs', () => {
+  const validDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+  const messages: ChatMessage[] = [
+    {
+      id: '1',
+      role: 'user',
+      content: 'Describe this screenshot',
+      createdAt: 1,
+      attachments: [
+        {
+          id: 'a1',
+          name: 'shot.png',
+          size: 120,
+          mimeType: 'image/png',
+          kind: 'image',
+          content: '[Image attached: shot.png]',
+          dataUrl: validDataUrl,
+        },
+        {
+          id: 'a2',
+          name: 'old.png',
+          size: 80,
+          mimeType: 'image/png',
+          kind: 'image',
+          content: '[Image attached: old.png]',
+        },
+        {
+          id: 'a3',
+          name: 'evil.png',
+          size: 80,
+          mimeType: 'image/png',
+          kind: 'image',
+          content: '[Image attached: evil.png]',
+          dataUrl: 'http://169.254.169.254/latest/meta-data/',
+        },
+        {
+          id: 'a4',
+          name: 'vector.svg',
+          size: 80,
+          mimeType: 'image/svg+xml',
+          kind: 'image',
+          content: '[Image attached: vector.svg]',
+          dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+',
+        },
+      ],
+    },
+    {
+      id: '2',
+      role: 'user',
+      content: 'Reloaded only',
+      createdAt: 2,
+      attachments: [
+        {
+          id: 'a5',
+          name: 'gone.jpg',
+          size: 80,
+          mimeType: 'image/jpeg',
+          kind: 'image',
+          content: '[Image attached: gone.jpg]',
+        },
+      ],
+    },
+  ];
+
+  const payload = buildNvidiaPayload(
+    messages,
+    '',
+    'meta/llama-3.2-90b-vision-instruct',
+    0.5,
+    1024,
+    true
+  );
+
+  const firstContent = payload.messages[0].content;
+  assert.ok(Array.isArray(firstContent));
+  assert.equal(firstContent[0].type, 'text');
+  assert.ok(firstContent[0].text.includes('Describe this screenshot'));
+  assert.ok(firstContent[0].text.includes('old.png'));
+  assert.ok(firstContent[0].text.includes('evil.png'));
+  assert.ok(firstContent[0].text.includes('vector.svg'));
+  assert.equal(firstContent.length, 2);
+  assert.deepEqual(firstContent[1], {
+    type: 'image_url',
+    image_url: { url: validDataUrl },
+  });
+
+  const secondContent = payload.messages[1].content;
+  assert.equal(typeof secondContent, 'string');
+  assert.ok((secondContent as string).includes('gone.jpg'));
+});
+
+test('prepareAppwriteRequest places X-Proxy-Secret correctly in both modes', () => {
+  const payload = buildNvidiaPayload(
+    [{ id: '1', role: 'user', content: 'Hi', createdAt: 1 }],
+    '',
+    'meta/llama-3.3-70b-instruct',
+    0.5,
+    512,
+    true
+  );
+
+  const direct = prepareAppwriteRequest(
+    {
+      mode: 'function-url',
+      functionUrl: 'https://demo.appwrite.global/',
+      endpoint: '',
+      projectId: '',
+      functionId: '',
+      proxySecret: '  top-secret-123  ',
+    },
+    payload
+  );
+  assert.equal(
+    (direct.init.headers as Record<string, string>)['X-Proxy-Secret'],
+    'top-secret-123'
+  );
+
+  const sdk = prepareAppwriteRequest(
+    {
+      mode: 'appwrite-sdk',
+      functionUrl: '',
+      endpoint: 'https://cloud.appwrite.io/v1',
+      projectId: 'p1',
+      functionId: 'f1',
+      proxySecret: 'sdk-secret',
+    },
+    payload
+  );
+  assert.equal(
+    (sdk.init.headers as Record<string, string>)['X-Proxy-Secret'],
+    undefined
+  );
+  const innerBody = JSON.parse(String(sdk.init.body)) as {
+    headers: Record<string, string>;
+  };
+  assert.equal(innerBody.headers['X-Proxy-Secret'], 'sdk-secret');
+});
+
+test('parseNvidiaModelsResponse tags vision models and parseSseLine surfaces errors', () => {
+  const res = parseNvidiaModelsResponse({
+    data: [
+      { id: 'meta/llama-3.2-11b-vision-instruct', owned_by: 'meta' },
+      { id: 'mistralai/pixtral-12b-2409', owned_by: 'mistralai' },
+      { id: 'qwen/qwen2.5-vl-7b-instruct', owned_by: 'qwen' },
+      { id: 'meta/llama-3.1-8b-instruct', owned_by: 'meta' },
+    ],
+  });
+  const byId = new Map(res.models.map((m) => [m.id, m]));
+  assert.equal(byId.get('meta/llama-3.2-11b-vision-instruct')?.supportsVision, true);
+  assert.equal(byId.get('mistralai/pixtral-12b-2409')?.supportsVision, true);
+  assert.equal(byId.get('qwen/qwen2.5-vl-7b-instruct')?.speedTag, 'Vision');
+  assert.equal(byId.get('meta/llama-3.1-8b-instruct')?.supportsVision, false);
+
+  const errChunk = parseSseLine(
+    'data: {"error":{"message":"Upstream stream timeout"}}'
+  );
+  assert.equal(errChunk.done, true);
+  assert.equal(errChunk.error, 'Upstream stream timeout');
+});

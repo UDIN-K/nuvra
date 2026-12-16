@@ -7,6 +7,7 @@ import {
   Code2,
   Copy,
   FileText,
+  Image as ImageIcon,
   Pencil,
   RotateCcw,
 } from 'lucide-react';
@@ -149,6 +150,18 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                           alt={att.name}
                           className="h-20 w-20 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700"
                         />
+                      ) : att.kind === 'image' ? (
+                        <span
+                          key={att.id}
+                          title="Image preview is kept in session memory and omitted after page reload to save browser storage."
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="max-w-[160px] truncate">{att.name}</span>
+                          <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                            {att.meta ? `${att.meta} · session only` : 'Image · session only'}
+                          </span>
+                        </span>
                       ) : (
                         <span
                           key={att.id}

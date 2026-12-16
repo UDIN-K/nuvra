@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, X } from 'lucide-react';
-import {
-  APPWRITE_FUNCTION_MAIN_JS,
-  APPWRITE_FUNCTION_PACKAGE_JSON,
-} from '../data/models';
+import { Check, Copy, Eye, EyeOff, Shield, X } from 'lucide-react';
+import appwriteFunctionPackageJson from '../../backend/appwrite-function/package.json?raw';
+import appwriteFunctionMainJs from '../../backend/appwrite-function/src/main.js?raw';
 import {
   fetchAvailableModels,
   testAppwriteConnection,
@@ -44,12 +42,14 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncingModels, setIsSyncingModels] = useState(false);
   const [copiedCode, setCopiedCode] = useState<'main' | 'pkg' | null>(null);
+  const [showProxySecret, setShowProxySecret] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setDraft(config);
       setErrors({});
       setTestResult(null);
+      setShowProxySecret(false);
     }
   }, [isOpen, config]);
 
@@ -77,7 +77,10 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
       setErrors(validation.errors);
       return;
     }
-    onSave(draft);
+    onSave({
+      ...draft,
+      proxySecret: draft.proxySecret?.trim() || undefined,
+    });
     onClose();
   };
 
@@ -111,12 +114,12 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
       onModelsSynced?.(res.models);
       setTestResult({
         ok: true,
-        message: `Synced ${res.models.length} live models from NVIDIA NIM.`,
+        message: `Synced ${res.models.length} live models from your upstream proxy.`,
       });
     } else {
       setTestResult({
         ok: true,
-        message: `Preview mode uses ${res.models.length} built-in models. Connect Appwrite to fetch all live NVIDIA NIM models.`,
+        message: `Preview mode uses ${res.models.length} built-in models. Connect Appwrite to fetch live models from your proxy.`,
       });
     }
     setIsSyncingModels(false);
@@ -358,6 +361,53 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 </div>
               )}
 
+              {draft.mode !== 'preview' && (
+                <div>
+                  <label
+                    htmlFor="appwrite-proxy-secret"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Proxy Access Token (optional · X-Proxy-Secret)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="appwrite-proxy-secret"
+                      type={showProxySecret ? 'text' : 'password'}
+                      value={draft.proxySecret || ''}
+                      onChange={(e) => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          proxySecret: e.target.value,
+                        }));
+                        setTestResult(null);
+                      }}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Leave blank if PROXY_SECRET is not set on your Function"
+                      className="w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-10 pl-3.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowProxySecret((prev) => !prev)}
+                      aria-label={
+                        showProxySecret ? 'Hide proxy access token' : 'Show proxy access token'
+                      }
+                      className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                    >
+                      {showProxySecret ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    Matches your Appwrite Function&apos;s <code className="font-mono">PROXY_SECRET</code> gate (not your server-side <code className="font-mono">NVIDIA_API_KEY</code>). Kept strictly in session memory and cleared on page refresh — never saved to <code className="font-mono">localStorage</code>.
+                  </p>
+                </div>
+              )}
+
               {testResult && (
                 <div
                   className={`rounded-xl border px-3.5 py-2.5 text-xs ${
@@ -374,13 +424,16 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             <div className="space-y-4 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
               <ol className="list-decimal space-y-1.5 pl-4">
                 <li>
-                  In your Appwrite Console, create a new <strong>Function</strong> using the <strong>Node.js 18+</strong> runtime and set <strong>Execute access</strong> to <code className="font-mono">Any</code> (or authenticated users).
+                  In your Appwrite Console, create a new <strong>Function</strong> using the <strong>Node.js 18+</strong> runtime, set entrypoint to <code className="font-mono">src/main.js</code>, and set <strong>Execute access</strong> to <code className="font-mono">Any</code> (or authenticated users).
                 </li>
                 <li>
-                  Under Function <strong>Settings &rarr; Variables</strong>, add <code className="font-mono">NVIDIA_API_KEY</code> with your key from build.nvidia.com.
+                  Under Function <strong>Settings &rarr; Variables</strong>, add <code className="font-mono">NVIDIA_API_KEY</code> (from build.nvidia.com) and restrict <code className="font-mono">ALLOWED_ORIGIN</code> to your site domain.
                 </li>
                 <li>
-                  Deploy the two files below, then copy the generated Function domain URL into the <strong>Connection Endpoint</strong> tab.
+                  Optional variables: <code className="font-mono">PROXY_SECRET</code> (require <code className="font-mono">X-Proxy-Secret</code>), <code className="font-mono">UPSTREAM_BASE_URL</code> &amp; <code className="font-mono">UPSTREAM_API_KEY</code> (any OpenAI-compatible <code className="font-mono">https://.../v1</code> provider), and <code className="font-mono">UPSTREAM_TIMEOUT_MS</code> (<code className="font-mono">5000</code>&ndash;<code className="font-mono">120000</code>).
+                </li>
+                <li>
+                  Deploy the two files below (loaded directly from <code className="font-mono">backend/appwrite-function/</code>), then paste the generated Function domain URL into <strong>Connection Endpoint</strong>.
                 </li>
               </ol>
 
@@ -389,7 +442,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   <span className="font-mono">src/main.js</span>
                   <button
                     type="button"
-                    onClick={() => handleCopySnippet('main', APPWRITE_FUNCTION_MAIN_JS)}
+                    onClick={() => handleCopySnippet('main', appwriteFunctionMainJs)}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
                   >
                     {copiedCode === 'main' ? (
@@ -406,7 +459,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   </button>
                 </div>
                 <pre className="max-h-60 overflow-auto p-3.5 font-mono text-[12px] text-zinc-100">
-                  <code>{APPWRITE_FUNCTION_MAIN_JS}</code>
+                  <code>{appwriteFunctionMainJs}</code>
                 </pre>
               </div>
 
@@ -415,7 +468,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   <span className="font-mono">package.json</span>
                   <button
                     type="button"
-                    onClick={() => handleCopySnippet('pkg', APPWRITE_FUNCTION_PACKAGE_JSON)}
+                    onClick={() => handleCopySnippet('pkg', appwriteFunctionPackageJson)}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
                   >
                     {copiedCode === 'pkg' ? (
@@ -432,7 +485,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   </button>
                 </div>
                 <pre className="overflow-auto p-3.5 font-mono text-[12px] text-zinc-100">
-                  <code>{APPWRITE_FUNCTION_PACKAGE_JSON}</code>
+                  <code>{appwriteFunctionPackageJson}</code>
                 </pre>
               </div>
             </div>

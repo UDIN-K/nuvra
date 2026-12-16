@@ -49,6 +49,15 @@ export const NVIDIA_MODELS: NvidiaModel[] = [
     description: 'Sparse MoE model suited for structured extraction and drafting.',
     speedTag: 'MoE',
   },
+  {
+    id: 'meta/llama-3.2-90b-vision-instruct',
+    name: 'Llama 3.2 90B Vision',
+    provider: 'Meta via NVIDIA NIM',
+    contextWindow: '128K',
+    description: 'Multimodal model for analyzing screenshots, diagrams, UI mockups, and photos.',
+    supportsVision: true,
+    speedTag: 'Vision',
+  },
 ];
 
 export const RESPONSE_STYLES: ResponseStyle[] = [
@@ -246,132 +255,3 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
     recommendedModelId: 'nvidia/llama-3.1-nemotron-70b-instruct',
   },
 ];
-
-export const APPWRITE_FUNCTION_MAIN_JS = `// Appwrite Function (Node.js 18+) — NVIDIA NIM Proxy
-// Environment Variables required in Appwrite Console:
-//   NVIDIA_API_KEY = nvapi-xxxxxxxxxxxxxxxx
-//   ALLOWED_ORIGIN = https://your-static-site.appwrite.network (or *)
-
-export default async ({ req, res, log, error }) => {
-  const origin = process.env.ALLOWED_ORIGIN || '*';
-  const corsHeaders = {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Appwrite-Project, X-Proxy-Secret',
-    Vary: 'Origin',
-  };
-
-  if (req.method === 'OPTIONS') {
-    return res.text('', 204, corsHeaders);
-  }
-
-  const apiKey = process.env.NVIDIA_API_KEY;
-  const payload =
-    req.method === 'POST'
-      ? typeof req.body === 'string'
-        ? JSON.parse(req.body || '{}')
-        : req.body || {}
-      : {};
-
-  const wantsModels =
-    req.query?.action === 'models' || payload?.action === 'models';
-
-  if (req.method === 'GET' && !wantsModels) {
-    return res.json(
-      { ok: true, service: 'appwrite-nvidia-nim-proxy', supportsModels: true },
-      200,
-      corsHeaders
-    );
-  }
-
-  if (!apiKey) {
-    error('Missing NVIDIA_API_KEY environment variable');
-    return res.json(
-      { error: 'Server misconfigured: NVIDIA_API_KEY is not set in Appwrite.' },
-      500,
-      corsHeaders
-    );
-  }
-
-  // Fetch available NVIDIA NIM models
-  if (wantsModels) {
-    try {
-      const modelsRes = await fetch('https://integrate.api.nvidia.com/v1/models', {
-        method: 'GET',
-        headers: {
-          Authorization: \`Bearer \${apiKey}\`,
-          Accept: 'application/json',
-        },
-      });
-      const modelsData = await modelsRes.json();
-      if (!modelsRes.ok) {
-        return res.json(
-          { error: modelsData?.error?.message || 'Failed to fetch NVIDIA models' },
-          modelsRes.status,
-          corsHeaders
-        );
-      }
-      return res.json(modelsData, 200, corsHeaders);
-    } catch (err) {
-      error(err.message);
-      return res.json(
-        { error: err.message || 'Failed to fetch models' },
-        500,
-        corsHeaders
-      );
-    }
-  }
-
-  try {
-    const {
-      model = 'meta/llama-3.3-70b-instruct',
-      messages = [],
-      temperature = 0.6,
-      max_tokens = 2048,
-    } = payload;
-
-    const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: \`Bearer \${apiKey}\`,
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature,
-        max_tokens,
-        stream: false,
-      }),
-    });
-
-    const data = await nvidiaRes.json();
-
-    if (!nvidiaRes.ok) {
-      log(\`NVIDIA NIM error: \${nvidiaRes.status}\`);
-      return res.json(
-        { error: data?.error?.message || 'NVIDIA API request failed', details: data },
-        nvidiaRes.status,
-        corsHeaders
-      );
-    }
-
-    return res.json(data, 200, corsHeaders);
-  } catch (err) {
-    error(err.message);
-    return res.json(
-      { error: err.message || 'Unexpected proxy error' },
-      500,
-      corsHeaders
-    );
-  }
-};
-`;
-
-export const APPWRITE_FUNCTION_PACKAGE_JSON = `{
-  "name": "appwrite-nvidia-nim-proxy",
-  "version": "1.0.0",
-  "main": "src/main.js",
-  "type": "module"
-}
-`;

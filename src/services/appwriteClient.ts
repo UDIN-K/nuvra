@@ -52,12 +52,40 @@ export function validateAppwriteConfig(config: AppwriteConfig): ConfigValidation
   return { valid: true, errors };
 }
 
+export type NvidiaContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+export type NvidiaMessageContent = string | NvidiaContentPart[];
+
 export interface NvidiaChatPayload {
   model: string;
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  messages: Array<{
+    role: 'system' | 'user' | 'assistant';
+    content: NvidiaMessageContent;
+  }>;
   temperature: number;
   max_tokens: number;
   stream: boolean;
+}
+
+const SAFE_IMAGE_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+const VISION_MODEL_ID_RE =
+  /(vision|\bvl\b|-vl\b|\bvlm\b|-vlm\b|pixtral|llava|neva|kosmos|gemma-3|internvl|qwen2\.?5?-vl|llama-3\.2-\d+b-vision|llama-4)/i;
+
+export function isSafeImageDataUrl(url: string | undefined): url is string {
+  return typeof url === 'string' && SAFE_IMAGE_DATA_URL_RE.test(url.trim());
+}
+
+export function isVisionModelId(modelId: string): boolean {
+  return VISION_MODEL_ID_RE.test(modelId);
+}
+
+function getProxySecretHeader(config: AppwriteConfig): Record<string, string> {
+  const secret = config.proxySecret?.trim();
+  return secret ? { 'X-Proxy-Secret': secret } : {};
 }
 
 export function buildNvidiaPayload(
@@ -75,14 +103,43 @@ export function buildNvidiaPayload(
 
   for (const msg of messages) {
     if (msg.role === 'system') continue;
-    let content = msg.content;
+    let textContent = msg.content;
+    const imageParts: NvidiaContentPart[] = [];
+
     if (msg.attachments && msg.attachments.length > 0) {
-      const filesBlock = msg.attachments
-        .map((f) => `[Attached file: ${f.name}]\n\`\`\`\n${f.content}\n\`\`\``)
-        .join('\n\n');
-      content = content ? `${content}\n\n${filesBlock}` : filesBlock;
+      const textBlocks: string[] = [];
+      for (const f of msg.attachments) {
+        if (f.kind === 'image') {
+          if (isSafeImageDataUrl(f.dataUrl)) {
+            imageParts.push({
+              type: 'image_url',
+              image_url: { url: f.dataUrl.trim() },
+            });
+          } else {
+            textBlocks.push(
+              `[Image attached earlier: ${f.name} — preview not stored after reload]`
+            );
+          }
+          continue;
+        }
+        textBlocks.push(`[Attached file: ${f.name}]\n\`\`\`\n${f.content}\n\`\`\``);
+      }
+      if (textBlocks.length > 0) {
+        const joined = textBlocks.join('\n\n');
+        textContent = textContent ? `${textContent}\n\n${joined}` : joined;
+      }
     }
-    formatted.push({ role: msg.role, content });
+
+    if (imageParts.length > 0) {
+      const parts: NvidiaContentPart[] = [];
+      if (textContent) {
+        parts.push({ type: 'text', text: textContent });
+      }
+      parts.push(...imageParts);
+      formatted.push({ role: msg.role, content: parts });
+    } else {
+      formatted.push({ role: msg.role, content: textContent });
+    }
   }
 
   return {
@@ -104,6 +161,8 @@ export function prepareAppwriteRequest(
   payload: NvidiaChatPayload,
   signal?: AbortSignal
 ): PreparedRequest {
+  const secretHeader = getProxySecretHeader(config);
+
   if (config.mode === 'function-url') {
     return {
       url: config.functionUrl.trim(),
@@ -112,6 +171,7 @@ export function prepareAppwriteRequest(
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream, application/json',
+          ...secretHeader,
         },
         body: JSON.stringify(payload),
         signal,
@@ -137,6 +197,7 @@ export function prepareAppwriteRequest(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...secretHeader,
         },
       }),
       signal,
@@ -148,6 +209,7 @@ export interface ParsedCompletionChunk {
   contentDelta: string;
   reasoningDelta: string;
   done: boolean;
+  error?: string;
 }
 
 /**
@@ -166,6 +228,15 @@ export function parseSseLine(line: string): ParsedCompletionChunk {
 
   try {
     const parsed = JSON.parse(dataStr);
+    if (parsed?.error) {
+      const errMsg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : typeof parsed.error?.message === 'string'
+          ? parsed.error.message
+          : 'Streaming error from AI provider.';
+      return { contentDelta: '', reasoningDelta: '', done: true, error: errMsg };
+    }
     const choice = parsed?.choices?.[0];
     const delta = choice?.delta || choice?.message || {};
     return {
@@ -263,11 +334,23 @@ export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
     return { ok: true, message: 'Preview mode active — built-in deterministic simulation ready.' };
   }
 
+  const secretHeader = getProxySecretHeader(config);
+
   try {
     if (config.mode === 'function-url') {
-      const res = await fetch(config.functionUrl.trim(), { method: 'GET' });
+      const res = await fetch(config.functionUrl.trim(), {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...secretHeader,
+        },
+      });
       if (!res.ok) {
-        return { ok: false, message: `Endpoint responded with HTTP ${res.status}.` };
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        return {
+          ok: false,
+          message: errData?.error || `Endpoint responded with HTTP ${res.status}.`,
+        };
       }
       return { ok: true, message: `Connected cleanly to Appwrite Function (HTTP ${res.status}).` };
     }
@@ -284,6 +367,7 @@ export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
         body: JSON.stringify({ ping: true }),
         async: false,
         method: 'GET',
+        headers: secretHeader,
       }),
     });
 
@@ -294,6 +378,30 @@ export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
         message: (errData as { message?: string })?.message || `Appwrite API returned HTTP ${res.status}.`,
       };
     }
+
+    const execData = (await res.json().catch(() => null)) as {
+      responseStatusCode?: number;
+      responseBody?: string;
+    } | null;
+    if (
+      execData &&
+      typeof execData.responseStatusCode === 'number' &&
+      execData.responseStatusCode >= 400
+    ) {
+      let innerMsg = `Appwrite function returned HTTP ${execData.responseStatusCode}.`;
+      if (typeof execData.responseBody === 'string') {
+        try {
+          const parsed = JSON.parse(execData.responseBody) as { error?: string };
+          if (parsed?.error) innerMsg = parsed.error;
+        } catch {
+          if (execData.responseBody.trim()) {
+            innerMsg = execData.responseBody.slice(0, 200);
+          }
+        }
+      }
+      return { ok: false, message: innerMsg };
+    }
+
     return { ok: true, message: 'Appwrite Execution API reachable and Project/Function accepted.' };
   } catch (err) {
     return {
@@ -384,14 +492,16 @@ export function parseNvidiaModelsResponse(raw: unknown): {
         ? id.split('/')[0]
         : 'NVIDIA NIM';
 
+    const supportsVision = isVisionModelId(id);
     models.push({
       id,
       name: formatModelDisplayName(id),
-      provider: `${owner} via NVIDIA NIM`,
-      contextWindow: 'NIM',
-      description: `Live model fetched from NVIDIA NIM (${id}).`,
+      provider: `${owner} via upstream proxy`,
+      contextWindow: 'Live',
+      description: `Live model fetched from upstream provider (${id}).`,
       supportsReasoning: id.includes('deepseek-r1') || id.includes('thinking'),
-      speedTag: 'Live',
+      supportsVision,
+      speedTag: supportsVision ? 'Vision' : 'Live',
     });
   }
 
@@ -421,6 +531,8 @@ export async function fetchAvailableModels(
     return { models: NVIDIA_MODELS, fromLive: false, error: firstError };
   }
 
+  const secretHeader = getProxySecretHeader(config);
+
   try {
     let response: Response;
 
@@ -430,6 +542,7 @@ export async function fetchAvailableModels(
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          ...secretHeader,
         },
         body: JSON.stringify({ action: 'models' }),
       });
@@ -438,7 +551,7 @@ export async function fetchAvailableModels(
         const sep = config.functionUrl.includes('?') ? '&' : '?';
         response = await fetch(`${config.functionUrl.trim()}${sep}action=models`, {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', ...secretHeader },
         });
       }
     } else {
@@ -454,7 +567,7 @@ export async function fetchAvailableModels(
           body: JSON.stringify({ action: 'models' }),
           async: false,
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...secretHeader },
         }),
       });
     }
@@ -599,6 +712,9 @@ export async function runChatCompletion(
     effectiveConfig.maxTokens,
     config.mode === 'function-url'
   );
+  const hasImages = payload.messages.some(
+    (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')
+  );
   const { url, init } = prepareAppwriteRequest(config, payload, handlers.signal);
 
   const response = await fetch(url, init);
@@ -611,7 +727,7 @@ export async function runChatCompletion(
     } catch {
       if (errText) message = errText.slice(0, 200);
     }
-    throw new Error(message);
+    throw new Error(formatCompletionError(message, hasImages));
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -622,33 +738,71 @@ export async function runChatCompletion(
     let content = '';
     let reasoning = '';
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
+    const processLine = (line: string) => {
+      const chunk = parseSseLine(line);
+      if (chunk.error) {
+        throw new Error(formatCompletionError(chunk.error, hasImages));
+      }
+      if (chunk.contentDelta || chunk.reasoningDelta) {
+        content += chunk.contentDelta;
+        reasoning += chunk.reasoningDelta;
+        handlers.onDelta(content, reasoning);
+      }
+    };
 
-      for (const line of lines) {
-        const chunk = parseSseLine(line);
-        if (chunk.contentDelta || chunk.reasoningDelta) {
-          content += chunk.contentDelta;
-          reasoning += chunk.reasoningDelta;
-          handlers.onDelta(content, reasoning);
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processLine(line);
         }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const line of buffer.split('\n')) {
+          processLine(line);
+        }
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore release error
       }
     }
 
     return { content, reasoning };
   }
 
-  const json = await response.json();
+  const rawBody = await response.text();
+  let json: unknown;
+  try {
+    json = rawBody ? JSON.parse(rawBody) : null;
+  } catch {
+    throw new Error('Appwrite returned an unexpected non-JSON response.');
+  }
   const extracted = extractCompletionFromJson(json);
   if (extracted.error) {
-    throw new Error(extracted.error);
+    throw new Error(formatCompletionError(extracted.error, hasImages));
   }
   handlers.onDelta(extracted.content, extracted.reasoning);
   return { content: extracted.content, reasoning: extracted.reasoning };
+}
+
+function formatCompletionError(message: string, hasImages: boolean): string {
+  if (
+    hasImages &&
+    /image_url|multimodal|vision|does not support image|content.*(must be|expected).*string|invalid.*content.*type/i.test(
+      message
+    )
+  ) {
+    return `${message} — Tip: The selected model may not support image input. Switch to a vision-capable model such as Llama 3.2 90B Vision.`;
+  }
+  return message;
 }
 
 async function simulateNvidiaPreviewStream(
@@ -879,14 +1033,21 @@ flowchart LR
           const words = a.content.split(/\s+/).filter(Boolean).length;
           return `- **${a.name}**${tag} — extracted **${words.toLocaleString('en-US')} words** client-side in your browser.`;
         }
+        if (a.kind === 'image') {
+          return `- **${a.name}**${tag} — image ready for multimodal vision (kept in session memory, not written to \`localStorage\`).`;
+        }
         return `- **${a.name}**${tag}`;
       })
       .join('\n');
     const firstDoc = lastUser.attachments.find((a) => a.kind === 'document');
+    const hasImageAtt = lastUser.attachments.some((a) => a.kind === 'image');
     const snippet = firstDoc
       ? `\n\n#### Extracted Preview (\`${firstDoc.name}\`)\n> ${firstDoc.content.slice(0, 320).replace(/\s+/g, ' ').trim()}${firstDoc.content.length > 320 ? '...' : ''}`
       : '';
-    reply = `I received your attached file(s) under **${modeObj.name}** mode (**${effortObj.name}** effort, max \`${effectiveConfig.maxTokens}\` tokens):\n\n${details}${snippet}\n\nIn **Preview Mode**, extracted document text is packaged directly into the NVIDIA NIM \`messages\` payload — no backend parsing server required. Connect your **Appwrite Function URL** in the sidebar to run live analysis with \`${modelId}\`, or click **Export** below to save this reply as **PDF / DOCX / XLSX / PPTX**.`;
+    const visionTip = hasImageAtt
+      ? ' When running live, choose a vision-capable model (such as **Llama 3.2 90B Vision**) so attached images are inspected.'
+      : '';
+    reply = `I received your attached file(s) under **${modeObj.name}** mode (**${effortObj.name}** effort, max \`${effectiveConfig.maxTokens}\` tokens):\n\n${details}${snippet}\n\nIn **Preview Mode**, attachments are packaged locally into the OpenAI/NVIDIA-compatible \`messages\` payload — no backend parsing server required.${visionTip} Connect your **Appwrite Function URL** in the sidebar to run live analysis with \`${modelId}\`, or click **Export** below to save this reply as **PDF / DOCX / XLSX / PPTX**.`;
   } else if (
     prompt.includes('pptx') ||
     prompt.includes('powerpoint') ||
