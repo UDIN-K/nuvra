@@ -3,8 +3,10 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Block direct web access to private user uploads (must go through GET /uploads/{id})
-    RewriteRule ^uploads(/|$) - [F,L,NC]
+    # Block direct web access to stored upload FILES only (API routes /uploads,
+    # /uploads/{id} must still reach index.php, so only block physical files)
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^uploads/ - [F,L,NC]
 
     # Preserve Authorization header on Apache CGI / FastCGI / LiteSpeed (cPanel)
     RewriteCond %{HTTP:Authorization} ^(.*)
