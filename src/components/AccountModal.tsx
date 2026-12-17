@@ -5,20 +5,31 @@ import {
   Copy,
   Database,
   Download,
+  Eye,
+  EyeOff,
+  KeyRound,
   LogOut,
+  Plus,
   RefreshCw,
   Shield,
+  Star,
+  Trash2,
   Upload,
   User,
   X,
 } from 'lucide-react';
 import {
+  addUserApiKeys,
   AVATAR_COLORS,
   changeUserPassword,
   CPANEL_API_SPEC,
   CPANEL_MYSQL_SCHEMA,
+  deleteUserApiKey,
   getUserInitials,
+  listUserApiKeys,
+  parseBulkApiKeysInput,
   testCpanelHealth,
+  updateUserApiKey,
   updateUserProfile,
   validateCpanelConfig,
   validatePasswordChangeInput,
@@ -27,6 +38,8 @@ import type {
   AuthSession,
   CpanelSyncConfig,
   SyncStateStatus,
+  UserApiKeyItem,
+  UserApiKeyProvider,
 } from '../types/chat';
 
 interface AccountModalProps {
@@ -47,6 +60,7 @@ interface AccountModalProps {
   onExportBackup: () => void;
   onImportBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
   onSignOut: () => Promise<void>;
+  onApiKeysChanged?: () => void;
   onClose: () => void;
 }
 
@@ -63,11 +77,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onExportBackup,
   onImportBackup,
   onSignOut,
+  onApiKeysChanged,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'profile' | 'sync' | 'contract'>(
-    'profile'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'profile' | 'api-keys' | 'sync' | 'contract'
+  >('profile');
 
   // Profile form state
   const [displayName, setDisplayName] = useState(session?.user.name || '');
@@ -100,6 +115,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [copiedBlock, setCopiedBlock] = useState<'spec' | 'sql' | null>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
 
+  // Per-user API keys state
+  const [apiKeys, setApiKeys] = useState<UserApiKeyItem[]>([]);
+  const [isLoadingKeys, setIsLoadingKeys] = useState(false);
+  const [keyInputMode, setKeyInputMode] = useState<'single' | 'bulk'>('single');
+  const [singleKeyLabel, setSingleKeyLabel] = useState('');
+  const [singleKeyValue, setSingleKeyValue] = useState('');
+  const [showSingleKey, setShowSingleKey] = useState(false);
+  const [bulkKeysText, setBulkKeysText] = useState('');
+  const [keyProvider, setKeyProvider] = useState<UserApiKeyProvider>('nvidia');
+  const [isSavingKeys, setIsSavingKeys] = useState(false);
+  const [keysFeedback, setKeysFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
   useEffect(() => {
     if (isOpen && session) {
       setDisplayName(session.user.name);
@@ -111,6 +141,22 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setConfirmPassword('');
       setDraftSync(syncConfig);
       setSyncFeedback(null);
+      setKeysFeedback(null);
+      setSingleKeyLabel('');
+      setSingleKeyValue('');
+      setShowSingleKey(false);
+      setBulkKeysText('');
+
+      setIsLoadingKeys(true);
+      listUserApiKeys(syncConfig, session)
+        .then((res) => {
+          if (res.ok) {
+            setApiKeys(res.keys);
+          } else if (res.error) {
+            setKeysFeedback({ ok: false, message: res.error });
+          }
+        })
+        .finally(() => setIsLoadingKeys(false));
     }
   }, [isOpen, session, syncConfig]);
 
@@ -215,6 +261,113 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
+  const refreshApiKeys = async () => {
+    setIsLoadingKeys(true);
+    const res = await listUserApiKeys(syncConfig, session);
+    setIsLoadingKeys(false);
+    if (res.ok) {
+      setApiKeys(res.keys);
+    } else if (res.error) {
+      setKeysFeedback({ ok: false, message: res.error });
+    }
+  };
+
+  const handleAddKeysSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setKeysFeedback(null);
+
+    let entries: Array<{
+      label?: string;
+      apiKey: string;
+      provider?: UserApiKeyProvider;
+    }> = [];
+    if (keyInputMode === 'single') {
+      entries = [
+        {
+          label: singleKeyLabel.trim() || `NVIDIA Key #${apiKeys.length + 1}`,
+          apiKey: singleKeyValue.trim(),
+          provider: keyProvider,
+        },
+      ];
+    } else {
+      const parsed = parseBulkApiKeysInput(bulkKeysText, keyProvider);
+      if (parsed.entries.length === 0) {
+        setKeysFeedback({
+          ok: false,
+          message: 'Paste at least one valid API key (one per line, or "Label | nvapi-...").',
+        });
+        return;
+      }
+      entries = parsed.entries.map((entry, idx) => ({
+        ...entry,
+        label:
+          entry.label && !entry.label.startsWith('NVIDIA Key #')
+            ? entry.label
+            : `NVIDIA Key #${apiKeys.length + idx + 1}`,
+      }));
+    }
+
+    setIsSavingKeys(true);
+    const res = await addUserApiKeys(syncConfig, session, entries);
+    setIsSavingKeys(false);
+
+    if (!res.ok) {
+      setKeysFeedback({
+        ok: false,
+        message: res.error || 'Could not save API key(s).',
+      });
+      return;
+    }
+
+    setSingleKeyLabel('');
+    setSingleKeyValue('');
+    setBulkKeysText('');
+    await refreshApiKeys();
+    onApiKeysChanged?.();
+    setKeysFeedback({
+      ok: true,
+      message: `Added ${res.keys.length} API ${res.keys.length === 1 ? 'key' : 'keys'} to your account.`,
+    });
+  };
+
+  const handleToggleKeyActive = async (item: UserApiKeyItem) => {
+    setKeysFeedback(null);
+    const res = await updateUserApiKey(syncConfig, session, item.id, {
+      isActive: !item.isActive,
+    });
+    if (!res.ok) {
+      setKeysFeedback({ ok: false, message: res.error || 'Update failed.' });
+      return;
+    }
+    await refreshApiKeys();
+    onApiKeysChanged?.();
+  };
+
+  const handleMakeKeyPrimary = async (item: UserApiKeyItem) => {
+    setKeysFeedback(null);
+    const res = await updateUserApiKey(syncConfig, session, item.id, {
+      makePrimary: true,
+      isActive: true,
+    });
+    if (!res.ok) {
+      setKeysFeedback({ ok: false, message: res.error || 'Could not set primary key.' });
+      return;
+    }
+    await refreshApiKeys();
+    onApiKeysChanged?.();
+  };
+
+  const handleDeleteKey = async (item: UserApiKeyItem) => {
+    setKeysFeedback(null);
+    const res = await deleteUserApiKey(syncConfig, session, item.id);
+    if (!res.ok) {
+      setKeysFeedback({ ok: false, message: res.error || 'Could not delete API key.' });
+      return;
+    }
+    await refreshApiKeys();
+    onApiKeysChanged?.();
+  };
+
   const formattedLastSync = syncConfig.lastSyncedAt
     ? new Date(syncConfig.lastSyncedAt).toLocaleTimeString([], {
         hour: '2-digit',
@@ -285,6 +438,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           >
             <User className="h-3.5 w-3.5" />
             <span>Profile</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'api-keys'}
+            onClick={() => setActiveTab('api-keys')}
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'api-keys'
+                ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>API Keys ({apiKeys.filter((k) => k.isActive).length})</span>
           </button>
 
           <button
@@ -729,6 +897,259 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'api-keys' && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+                {session.source === 'cpanel-api' ? (
+                  <span>
+                    Your NVIDIA API keys are encrypted on your cPanel MySQL backend and automatically pulled by your Appwrite proxy from your login session—with automatic failover across multiple keys on rate limits.
+                  </span>
+                ) : (
+                  <span>
+                    Saved per account in browser storage for Local Preview. For server-side key pulling (never stored in browser), connect a <strong>cPanel Sync</strong> backend and set <code className="font-mono">AUTH_API_URL</code> in your Appwrite Function.
+                  </span>
+                )}
+              </div>
+
+              {/* Add Single or Bulk Keys */}
+              <form
+                onSubmit={handleAddKeysSubmit}
+                className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 dark:border-zinc-800 dark:bg-zinc-900/50"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
+                    <button
+                      type="button"
+                      onClick={() => setKeyInputMode('single')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        keyInputMode === 'single'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      Single Key
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setKeyInputMode('bulk')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        keyInputMode === 'bulk'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      Bulk Import (Many Keys)
+                    </button>
+                  </div>
+
+                  <select
+                    aria-label="API Key Provider"
+                    value={keyProvider}
+                    onChange={(e) =>
+                      setKeyProvider(e.target.value as UserApiKeyProvider)
+                    }
+                    className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-xs text-zinc-800 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="nvidia">NVIDIA NIM</option>
+                    <option value="openai-compatible">OpenAI-Compatible</option>
+                  </select>
+                </div>
+
+                {keyInputMode === 'single' ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="user-key-label"
+                        className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        Label
+                      </label>
+                      <input
+                        id="user-key-label"
+                        type="text"
+                        value={singleKeyLabel}
+                        onChange={(e) => setSingleKeyLabel(e.target.value)}
+                        placeholder={`NVIDIA Key #${apiKeys.length + 1}`}
+                        className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label
+                        htmlFor="user-key-value"
+                        className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        API Key *
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="user-key-value"
+                          type={showSingleKey ? 'text' : 'password'}
+                          value={singleKeyValue}
+                          onChange={(e) => setSingleKeyValue(e.target.value)}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="nvapi-xxxxxxxxxxxxxxxxxxxx"
+                          className="w-full rounded-xl border border-zinc-300 bg-white py-2 pr-9 pl-3 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowSingleKey((prev) => !prev)}
+                          aria-label={showSingleKey ? 'Hide key' : 'Show key'}
+                          className="absolute top-1/2 right-2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                        >
+                          {showSingleKey ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="user-keys-bulk"
+                      className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                    >
+                      Paste multiple keys (one per line, or <code className="font-mono">Label | nvapi-...</code>)
+                    </label>
+                    <textarea
+                      id="user-keys-bulk"
+                      rows={4}
+                      value={bulkKeysText}
+                      onChange={(e) => setBulkKeysText(e.target.value)}
+                      spellCheck={false}
+                      placeholder={
+                        'Main Key | nvapi-xxxxxxxxxxxx\nBackup Key 1 | nvapi-yyyyyyyyyyyy\nnvapi-zzzzzzzzzzzz'
+                      }
+                      className="w-full rounded-xl border border-zinc-300 bg-white p-3 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                )}
+
+                {keysFeedback && (
+                  <p
+                    className={`text-xs ${
+                      keysFeedback.ok
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {keysFeedback.message}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Active keys rotate &amp; fail over automatically on 401/403/429.
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={isSavingKeys}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>
+                      {isSavingKeys
+                        ? 'Saving…'
+                        : keyInputMode === 'bulk'
+                        ? 'Import Keys'
+                        : 'Add Key'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Saved Key Pool */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Your Key Pool ({apiKeys.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={refreshApiKeys}
+                    disabled={isLoadingKeys}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${isLoadingKeys ? 'animate-spin' : ''}`}
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                {apiKeys.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 px-4 py-6 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    {isLoadingKeys
+                      ? 'Loading saved API keys…'
+                      : 'No API keys added yet. Add one or bulk-import keys above.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {apiKeys.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/70"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                              {item.label}
+                            </span>
+                            {idx === 0 && item.isActive && (
+                              <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                Primary
+                              </span>
+                            )}
+                            {!item.isActive && (
+                              <span className="rounded-md bg-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                                Paused
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {item.keyHint} · {item.provider}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleMakeKeyPrimary(item)}
+                              title="Set as primary key"
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                            >
+                              <Star className="h-3 w-3" />
+                              <span>Primary</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleKeyActive(item)}
+                            className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                          >
+                            {item.isActive ? 'Pause' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteKey(item)}
+                            aria-label={`Delete ${item.label}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

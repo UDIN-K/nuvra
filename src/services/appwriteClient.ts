@@ -7,6 +7,7 @@ import type {
   HermesSkill,
   NvidiaModel,
   ResponseStyleId,
+  WebSearchResult,
 } from '../types/chat';
 import {
   buildReasoningPayloadExtras,
@@ -17,6 +18,11 @@ import {
   type ResolvedModelCapabilities,
 } from '../utils/modelCapabilities';
 import { buildCombinedSystemPrompt } from '../utils/skillParser';
+import {
+  formatWebSearchContext,
+  parseDuckDuckGoInstantAnswer,
+  sanitizeWebUrl,
+} from '../utils/webSearch';
 
 export interface ConfigValidationResult {
   valid: boolean;
@@ -96,6 +102,29 @@ function getProxySecretHeader(config: AppwriteConfig): Record<string, string> {
   return secret ? { 'X-Proxy-Secret': secret } : {};
 }
 
+export interface UserAuthHeadersInput {
+  authToken?: string;
+  clientApiKeys?: string[];
+}
+
+function getUserAuthHeaders(auth?: UserAuthHeadersInput): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = auth?.authToken?.trim();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (Array.isArray(auth?.clientApiKeys) && auth.clientApiKeys.length > 0) {
+    const clean = auth.clientApiKeys
+      .map((k) => k.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    if (clean.length > 0) {
+      headers['X-Upstream-Api-Key'] = clean.join(',');
+    }
+  }
+  return headers;
+}
+
 export function buildNvidiaPayload(
   messages: ChatMessage[],
   systemPrompt: string,
@@ -167,9 +196,11 @@ export interface PreparedRequest {
 export function prepareAppwriteRequest(
   config: AppwriteConfig,
   payload: NvidiaChatPayload,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  userAuth?: UserAuthHeadersInput
 ): PreparedRequest {
   const secretHeader = getProxySecretHeader(config);
+  const userHeaders = getUserAuthHeaders(userAuth);
 
   if (config.mode === 'function-url') {
     return {
@@ -180,6 +211,7 @@ export function prepareAppwriteRequest(
           'Content-Type': 'application/json',
           Accept: 'text/event-stream, application/json',
           ...secretHeader,
+          ...userHeaders,
         },
         body: JSON.stringify(payload),
         signal,
@@ -206,6 +238,7 @@ export function prepareAppwriteRequest(
         headers: {
           'Content-Type': 'application/json',
           ...secretHeader,
+          ...userHeaders,
         },
       }),
       signal,
@@ -539,7 +572,8 @@ export function parseNvidiaModelsResponse(raw: unknown): {
 }
 
 export async function fetchAvailableModels(
-  config: AppwriteConfig
+  config: AppwriteConfig,
+  userAuth?: UserAuthHeadersInput
 ): Promise<FetchModelsResult> {
   if (config.mode === 'preview') {
     return { models: NVIDIA_MODELS, fromLive: false };
@@ -552,6 +586,7 @@ export async function fetchAvailableModels(
   }
 
   const secretHeader = getProxySecretHeader(config);
+  const userHeaders = getUserAuthHeaders(userAuth);
 
   try {
     let response: Response;
@@ -563,6 +598,7 @@ export async function fetchAvailableModels(
           'Content-Type': 'application/json',
           Accept: 'application/json',
           ...secretHeader,
+          ...userHeaders,
         },
         body: JSON.stringify({ action: 'models' }),
       });
@@ -571,7 +607,7 @@ export async function fetchAvailableModels(
         const sep = config.functionUrl.includes('?') ? '&' : '?';
         response = await fetch(`${config.functionUrl.trim()}${sep}action=models`, {
           method: 'GET',
-          headers: { Accept: 'application/json', ...secretHeader },
+          headers: { Accept: 'application/json', ...secretHeader, ...userHeaders },
         });
       }
     } else {
@@ -587,7 +623,7 @@ export async function fetchAvailableModels(
           body: JSON.stringify({ action: 'models' }),
           async: false,
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...secretHeader },
+          headers: { 'Content-Type': 'application/json', ...secretHeader, ...userHeaders },
         }),
       });
     }
@@ -623,6 +659,215 @@ export async function fetchAvailableModels(
   }
 }
 
+export interface WebSearchResponse {
+  query: string;
+  results: WebSearchResult[];
+  provider: 'duckduckgo';
+  warning?: string;
+}
+
+export async function runDuckDuckGoSearch(
+  config: AppwriteConfig,
+  rawQuery: string,
+  options: {
+    maxResults?: number;
+    signal?: AbortSignal;
+    userAuth?: UserAuthHeadersInput;
+  } = {}
+): Promise<WebSearchResponse> {
+  const query = rawQuery.replace(/\s+/g, ' ').trim().slice(0, 260);
+  const maxResults = Math.min(8, Math.max(1, Math.floor(options.maxResults ?? 5)));
+  if (query.length < 2) {
+    return {
+      query,
+      results: [],
+      provider: 'duckduckgo',
+      warning: 'Search query was too short for web search.',
+    };
+  }
+
+  // Preview Mode: query DuckDuckGo's CORS-friendly Instant Answer JSON API
+  if (config.mode === 'preview') {
+    try {
+      const iaUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+        query
+      )}&format=json&no_html=1&skip_disambig=1`;
+      const res = await fetch(iaUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: options.signal,
+      });
+      if (!res.ok) {
+        return {
+          query,
+          results: [],
+          provider: 'duckduckgo',
+          warning: `DuckDuckGo Instant Answer returned HTTP ${res.status}. Connect your Appwrite Function for full DuckDuckGo organic web results.`,
+        };
+      }
+      const json = await res.json().catch(() => null);
+      const results = parseDuckDuckGoInstantAnswer(json, maxResults);
+      return {
+        query,
+        results,
+        provider: 'duckduckgo',
+        warning:
+          results.length === 0
+            ? 'Preview Mode uses DuckDuckGo Instant Answer API (encyclopedic/topic hits). Connect your Appwrite Function for full organic DuckDuckGo web results.'
+            : undefined,
+      };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      return {
+        query,
+        results: [],
+        provider: 'duckduckgo',
+        warning:
+          'Could not reach DuckDuckGo directly from this browser window. Connect your Appwrite Function for server-side DuckDuckGo web search.',
+      };
+    }
+  }
+
+  const validation = validateAppwriteConfig(config);
+  if (!validation.valid) {
+    const firstError =
+      Object.values(validation.errors)[0] || 'Invalid Appwrite configuration.';
+    return {
+      query,
+      results: [],
+      provider: 'duckduckgo',
+      warning: firstError,
+    };
+  }
+
+  const secretHeader = getProxySecretHeader(config);
+  const userHeaders = getUserAuthHeaders(options.userAuth);
+
+  try {
+    let response: Response;
+    if (config.mode === 'function-url') {
+      response = await fetch(config.functionUrl.trim(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...secretHeader,
+          ...userHeaders,
+        },
+        body: JSON.stringify({
+          action: 'web-search',
+          query,
+          maxResults,
+        }),
+        signal: options.signal,
+      });
+      if (response.status === 405) {
+        const sep = config.functionUrl.includes('?') ? '&' : '?';
+        response = await fetch(
+          `${config.functionUrl.trim()}${sep}action=web-search&q=${encodeURIComponent(
+            query
+          )}&maxResults=${maxResults}`,
+          {
+            method: 'GET',
+            headers: { Accept: 'application/json', ...secretHeader, ...userHeaders },
+            signal: options.signal,
+          }
+        );
+      }
+    } else {
+      const base = config.endpoint.trim().replace(/\/+$/, '');
+      const fnId = encodeURIComponent(config.functionId.trim());
+      response = await fetch(`${base}/functions/${fnId}/executions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Appwrite-Project': config.projectId.trim(),
+        },
+        body: JSON.stringify({
+          body: JSON.stringify({ action: 'web-search', query, maxResults }),
+          async: false,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...secretHeader,
+            ...userHeaders,
+          },
+        }),
+        signal: options.signal,
+      });
+    }
+
+    if (!response.ok) {
+      return {
+        query,
+        results: [],
+        provider: 'duckduckgo',
+        warning: `DuckDuckGo web search failed (HTTP ${response.status}). Redeploy your updated Appwrite Function if needed.`,
+      };
+    }
+
+    const rawJson = await response.json().catch(() => null);
+    let root = rawJson as Record<string, unknown> | null;
+    if (root && typeof root.responseBody === 'string') {
+      try {
+        root = JSON.parse(root.responseBody) as Record<string, unknown>;
+      } catch {
+        root = null;
+      }
+    }
+    if (!root || typeof root.error === 'string') {
+      return {
+        query,
+        results: [],
+        provider: 'duckduckgo',
+        warning:
+          (root && typeof root.error === 'string' && root.error) ||
+          'DuckDuckGo web search returned an unexpected response.',
+      };
+    }
+
+    const rawResults = Array.isArray(root.results) ? root.results : [];
+    const results: WebSearchResult[] = [];
+    for (const item of rawResults) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const url = sanitizeWebUrl(typeof obj.url === 'string' ? obj.url : '');
+      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+      const snippet = typeof obj.snippet === 'string' ? obj.snippet.trim() : '';
+      if (!url || !title) continue;
+      results.push({
+        title,
+        url,
+        snippet: snippet || title,
+        displayUrl:
+          typeof obj.displayUrl === 'string' ? obj.displayUrl.trim() : undefined,
+        source: 'duckduckgo',
+      });
+    }
+
+    return {
+      query: typeof root.query === 'string' && root.query.trim() ? root.query : query,
+      results,
+      provider: 'duckduckgo',
+      warning:
+        results.length === 0
+          ? 'DuckDuckGo returned no web results for this query.'
+          : undefined,
+    };
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    return {
+      query,
+      results: [],
+      provider: 'duckduckgo',
+      warning:
+        err instanceof Error
+          ? `DuckDuckGo web search error: ${err.message}`
+          : 'Network error running DuckDuckGo web search.',
+    };
+  }
+}
+
 export interface CompletionOptions {
   styleId?: ResponseStyleId;
   extendedThinking?: boolean;
@@ -630,6 +875,9 @@ export interface CompletionOptions {
   aiMode?: AiModeId;
   effortLevel?: EffortLevel;
   modelCapabilities?: ResolvedModelCapabilities;
+  userAuth?: UserAuthHeadersInput;
+  webSearchQuery?: string;
+  webSearchResults?: WebSearchResult[];
 }
 
 export interface EffectiveInferenceConfig {
@@ -704,6 +952,14 @@ export async function runChatCompletion(
     options.effortLevel
   );
 
+  const webSearchContext =
+    options.webSearchResults && options.webSearchResults.length > 0
+      ? formatWebSearchContext(
+          options.webSearchQuery || '',
+          options.webSearchResults
+        )
+      : '';
+
   const combinedSystemPrompt = buildCombinedSystemPrompt(
     systemPrompt,
     style?.instruction || '',
@@ -715,6 +971,7 @@ export async function runChatCompletion(
       effortLabel: effort?.name,
       effortInstruction: effort?.instruction,
       reasoningDirective: reasoningExtras.systemDirective,
+      webSearchContext,
     }
   );
 
@@ -755,7 +1012,12 @@ export async function runChatCompletion(
   const hasImages = payload.messages.some(
     (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')
   );
-  const { url, init } = prepareAppwriteRequest(config, payload, handlers.signal);
+  const { url, init } = prepareAppwriteRequest(
+    config,
+    payload,
+    handlers.signal,
+    options.userAuth
+  );
 
   const response = await fetch(url, init);
   if (!response.ok) {
@@ -949,7 +1211,19 @@ async function simulateNvidiaPreviewStream(
       prompt
     );
 
-  if (activeSkills.length > 0 && !wantsJsx && !wantsMermaid && !wantsSvg && !wantsHtml && !wantsDoc && !wantsMath) {
+  const hasSearchResults =
+    Array.isArray(options.webSearchResults) && options.webSearchResults.length > 0;
+
+  if (hasSearchResults && options.webSearchResults) {
+    const bulletSummary = options.webSearchResults
+      .map(
+        (item, idx) =>
+          `- **[${idx + 1}] [${item.title}](${item.url})** — ${item.snippet}`
+      )
+      .join('\n');
+
+    reply = `### DuckDuckGo Web Search Results · \`${options.webSearchQuery || rawPrompt}\`\n\n${bulletSummary}\n\n> **Preview Mode note**: The live DuckDuckGo results above are ready to be synthesized by \`${modelId}\`. Connect your **Appwrite Function URL** in the sidebar for full NVIDIA NIM synthesis with inline citations.`;
+  } else if (activeSkills.length > 0 && !wantsJsx && !wantsMermaid && !wantsSvg && !wantsHtml && !wantsDoc && !wantsMath) {
     const primary = activeSkills[0];
     const skillListMd = activeSkills
       .map((s) => `- **${s.name}** (${s.source}) — ${s.description}`)

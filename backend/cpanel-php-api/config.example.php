@@ -25,4 +25,12 @@ return [
     // Optional path outside public_html for storing uploaded files;
     // defaults to __DIR__ . '/uploads' if left empty.
     'upload_dir' => '',
+
+    // 32+ character random secret used to encrypt user NVIDIA API keys at rest (AES-256-GCM).
+    'api_key_encryption_secret' => 'CHANGE_ME_GENERATE_RANDOM_64_CHAR_HEX_SECRET',
+
+    // Optional shared secret verified on GET /auth/api-keys/resolve via X-Bridge-Secret
+    // when the Appwrite Function backend pulls keys for a logged-in user.
+    'bridge_secret' => '',
 ];
+

@@ -11,6 +11,7 @@ import {
   Feather,
   FileText,
   Gauge,
+  Globe,
   ImagePlus,
   Loader2,
   Lock,
@@ -57,6 +58,7 @@ interface ChatComposerProps {
   aiMode: AiModeId;
   effortLevel: EffortLevel;
   extendedThinking: boolean;
+  webSearchEnabled?: boolean;
   installedSkills: HermesSkill[];
   activeSkillIds: string[];
   systemPrompt: string;
@@ -77,6 +79,7 @@ interface ChatComposerProps {
   onChangeAiMode: (mode: AiModeId) => void;
   onChangeEffortLevel: (effort: EffortLevel) => void;
   onToggleThinking: () => void;
+  onToggleWebSearch?: () => void;
   onToggleActiveSkill: (skillId: string) => void;
   onClearActiveSkills: () => void;
   onOpenSkillLibrary: () => void;
@@ -105,6 +108,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   aiMode,
   effortLevel,
   extendedThinking,
+  webSearchEnabled = false,
   installedSkills,
   activeSkillIds,
   systemPrompt,
@@ -122,6 +126,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onChangeAiMode,
   onChangeEffortLevel,
   onToggleThinking,
+  onToggleWebSearch,
   onToggleActiveSkill,
   onClearActiveSkills,
   onOpenSkillLibrary,
@@ -1572,6 +1577,34 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   : 'Skills'}
               </span>
             </button>
+
+            {onToggleWebSearch && (
+              <button
+                type="button"
+                onClick={onToggleWebSearch}
+                aria-pressed={webSearchEnabled}
+                aria-label={
+                  webSearchEnabled
+                    ? 'Disable DuckDuckGo web search'
+                    : 'Enable free DuckDuckGo web search'
+                }
+                title={
+                  webSearchEnabled
+                    ? 'DuckDuckGo Web Search active — replies include live web sources (click to disable)'
+                    : 'Free DuckDuckGo Web Search (no API key needed)'
+                }
+                className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                  webSearchEnabled
+                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {webSearchEnabled ? 'Web · DDG' : 'Web'}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Right Controls: Model Picker Popover + Send/Stop */}

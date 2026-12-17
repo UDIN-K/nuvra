@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addUserApiKeys,
   buildCpanelEndpoint,
   changeUserPassword,
+  deleteUserApiKey,
+  getLocalActiveApiKeys,
+  listUserApiKeys,
   loginDemoAccount,
   loginUser,
+  maskApiKeyHint,
   mergeWorkspaceSnapshots,
+  parseBulkApiKeysInput,
   pullWorkspaceSync,
   pushWorkspaceSync,
   registerUser,
+  updateUserApiKey,
   updateUserProfile,
   validateCpanelConfig,
   validateLoginInput,
@@ -201,4 +208,80 @@ test('local fallback syncs and merges workspace snapshots deterministically', as
   const pulled = await pullWorkspaceSync(cfg, session, store);
   assert.equal(pulled.ok, true);
   assert.equal(pulled.snapshot?.conversations.length, 2);
+});
+
+test('parseBulkApiKeysInput and maskApiKeyHint handle labeled, unlabeled, and invalid keys', () => {
+  assert.equal(maskApiKeyHint('nvapi-1234567890abcdef'), 'nvapi-••••cdef');
+  assert.equal(maskApiKeyHint('short'), '*****');
+
+  const parsed = parseBulkApiKeysInput(
+    [
+      '# comment line',
+      'Primary Key | nvapi-alpha12345678',
+      'Backup, nvapi-beta87654321',
+      'nvapi-gamma11223344',
+      'bad',
+      'has space nvapi-invalid',
+    ].join('\n')
+  );
+
+  assert.equal(parsed.invalidLines, 2);
+  assert.equal(parsed.entries.length, 3);
+  assert.deepEqual(parsed.entries[0], {
+    label: 'Primary Key',
+    apiKey: 'nvapi-alpha12345678',
+    provider: 'nvidia',
+  });
+  assert.deepEqual(parsed.entries[1], {
+    label: 'Backup',
+    apiKey: 'nvapi-beta87654321',
+    provider: 'nvidia',
+  });
+  assert.equal(parsed.entries[2].label, 'NVIDIA Key #3');
+  assert.equal(parsed.entries[2].apiKey, 'nvapi-gamma11223344');
+});
+
+test('local fallback manages per-user multi-API-key pool (add, pause, promote primary, delete)', async () => {
+  const store = createMemoryStorage();
+  const cfg = { mode: 'local-fallback' as const, apiBaseUrl: '', autoSync: true };
+  const session = await loginDemoAccount(store);
+
+  const added = await addUserApiKeys(
+    cfg,
+    session,
+    [
+      { label: 'Key One', apiKey: 'nvapi-one11111111', provider: 'nvidia' },
+      { label: 'Key Two', apiKey: 'nvapi-two22222222', provider: 'nvidia' },
+      { label: 'Key Three', apiKey: 'nvapi-three333333', provider: 'openai-compatible' },
+    ],
+    store
+  );
+  assert.equal(added.ok, true);
+  assert.equal(added.keys.length, 3);
+  assert.equal(added.keys[0].keyHint, 'nvapi-••••1111');
+
+  assert.deepEqual(getLocalActiveApiKeys(session, store), [
+    'nvapi-one11111111',
+    'nvapi-two22222222',
+    'nvapi-three333333',
+  ]);
+
+  // Pause Key One and promote Key Three to primary
+  await updateUserApiKey(cfg, session, added.keys[0].id, { isActive: false }, store);
+  await updateUserApiKey(cfg, session, added.keys[2].id, { makePrimary: true }, store);
+
+  assert.deepEqual(getLocalActiveApiKeys(session, store), [
+    'nvapi-three333333',
+    'nvapi-two22222222',
+  ]);
+
+  // Delete Key Two
+  const delRes = await deleteUserApiKey(cfg, session, added.keys[1].id, store);
+  assert.equal(delRes.ok, true);
+
+  const listed = await listUserApiKeys(cfg, session, store);
+  assert.equal(listed.ok, true);
+  assert.equal(listed.keys.length, 2);
+  assert.equal(listed.keys[0].label, 'Key Three');
+  assert.equal(listed.keys[1].isActive, false);
 });

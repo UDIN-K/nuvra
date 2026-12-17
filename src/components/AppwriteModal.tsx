@@ -1,5 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Shield, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  FileArchive,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import appwriteFunctionPackageJson from '../../backend/appwrite-function/package.json?raw';
 import appwriteFunctionMainJs from '../../backend/appwrite-function/src/main.js?raw';
 import {
@@ -12,10 +23,61 @@ import type {
   AppwriteConnectionMode,
   NvidiaModel,
 } from '../types/chat';
+import {
+  APPWRITE_NODE_RUNTIMES,
+  buildAppwriteBundleFiles,
+  createAppwriteBundleZip,
+  generateProxySecret,
+  UPSTREAM_PROVIDER_PRESETS,
+  validateAppwriteBundleOptions,
+  type AppwriteBundleOptions,
+  type AppwriteBundleValidationResult,
+  type AppwriteExecuteAccess,
+  type AppwriteNodeRuntime,
+  type UpstreamProviderPresetId,
+} from '../utils/appwriteBundle';
+
+function getBrowserOrigin(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '';
+}
+
+function createInitialBundleOptions(
+  config: AppwriteConfig,
+  defaultAuthApiUrl = ''
+): AppwriteBundleOptions {
+  return {
+    endpoint: config.endpoint || 'https://cloud.appwrite.io/v1',
+    projectId: config.projectId || '',
+    functionId: config.functionId || 'nuvra-ai-proxy',
+    functionName: 'Nuvra AI Proxy',
+    runtime: 'node-22.0',
+    executeAccess: 'any',
+    upstreamPreset: 'nvidia-nim',
+    upstreamBaseUrl: 'https://integrate.api.nvidia.com/v1',
+    apiKey: '',
+    allowedOrigin: getBrowserOrigin() || '*',
+    proxySecret: config.proxySecret || '',
+    authApiUrl: defaultAuthApiUrl || '',
+    authBridgeSecret: '',
+    allowClientApiKey: !defaultAuthApiUrl,
+    requireUserApiKey: false,
+    timeoutMs: 55000,
+    allowLocalUpstream: false,
+    embedSecretsInBundle: true,
+  };
+}
 
 interface AppwriteModalProps {
   isOpen: boolean;
   config: AppwriteConfig;
+  defaultAuthApiUrl?: string;
+  userAuth?: {
+    authToken?: string;
+    clientApiKeys?: string[];
+  };
   onSave: (config: AppwriteConfig) => void;
   onModelsSynced?: (models: NvidiaModel[]) => void;
   onClose: () => void;
@@ -24,13 +86,15 @@ interface AppwriteModalProps {
 export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   isOpen,
   config,
+  defaultAuthApiUrl,
+  userAuth,
   onSave,
   onModelsSynced,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'connection' | 'function-code'>(
-    'connection'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'connection' | 'bundle-zip' | 'function-code'
+  >('connection');
   const [draft, setDraft] = useState<AppwriteConfig>(config);
   const [errors, setErrors] = useState<
     Partial<Record<'functionUrl' | 'endpoint' | 'projectId' | 'functionId', string>>
@@ -41,8 +105,23 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   } | null>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncingModels, setIsSyncingModels] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<'main' | 'pkg' | null>(null);
+  const [copiedCode, setCopiedCode] = useState<'main' | 'pkg' | 'preview' | null>(null);
   const [showProxySecret, setShowProxySecret] = useState(false);
+
+  const [bundleOpts, setBundleOpts] = useState<AppwriteBundleOptions>(() =>
+    createInitialBundleOptions(config, defaultAuthApiUrl)
+  );
+  const [bundleErrors, setBundleErrors] = useState<
+    AppwriteBundleValidationResult['errors']
+  >({});
+  const [showBundleApiKey, setShowBundleApiKey] = useState(false);
+  const [showBundleProxySecret, setShowBundleProxySecret] = useState(false);
+  const [isBuildingZip, setIsBuildingZip] = useState(false);
+  const [bundleNotice, setBundleNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [previewFilePath, setPreviewFilePath] = useState<string>('appwrite.config.json');
 
   useEffect(() => {
     if (isOpen) {
@@ -50,8 +129,13 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
       setErrors({});
       setTestResult(null);
       setShowProxySecret(false);
+      setBundleOpts(createInitialBundleOptions(config, defaultAuthApiUrl));
+      setBundleErrors({});
+      setShowBundleApiKey(false);
+      setShowBundleProxySecret(false);
+      setBundleNotice(null);
     }
-  }, [isOpen, config]);
+  }, [isOpen, config, defaultAuthApiUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -61,6 +145,16 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  const generatedFiles = useMemo(
+    () =>
+      buildAppwriteBundleFiles(
+        bundleOpts,
+        appwriteFunctionMainJs,
+        appwriteFunctionPackageJson
+      ),
+    [bundleOpts]
+  );
 
   if (!isOpen) return null;
 
@@ -107,7 +201,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
     }
     setErrors({});
     setIsSyncingModels(true);
-    const res = await fetchAvailableModels(draft);
+    const res = await fetchAvailableModels(draft, userAuth);
     if (res.error) {
       setTestResult({ ok: false, message: res.error });
     } else if (res.fromLive) {
@@ -125,13 +219,85 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
     setIsSyncingModels(false);
   };
 
-  const handleCopySnippet = async (which: 'main' | 'pkg', text: string) => {
+  const handleCopySnippet = async (which: 'main' | 'pkg' | 'preview', text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedCode(which);
       setTimeout(() => setCopiedCode(null), 1800);
     } catch {
       // Ignore clipboard failure
+    }
+  };
+
+  const handlePresetChange = (presetId: UpstreamProviderPresetId) => {
+    const preset = UPSTREAM_PROVIDER_PRESETS.find((p) => p.id === presetId);
+    setBundleOpts((prev) => ({
+      ...prev,
+      upstreamPreset: presetId,
+      upstreamBaseUrl:
+        presetId === 'custom' ? prev.upstreamBaseUrl : preset?.baseUrl || '',
+    }));
+    setBundleErrors((prev) => ({ ...prev, upstreamBaseUrl: undefined }));
+    setBundleNotice(null);
+  };
+
+  const syncBundleIdsToConnection = (nextOpts: AppwriteBundleOptions) => {
+    setDraft((prev) => ({
+      ...prev,
+      endpoint: nextOpts.endpoint.trim() || prev.endpoint,
+      projectId: nextOpts.projectId.trim() || prev.projectId,
+      functionId: nextOpts.functionId.trim() || prev.functionId,
+      proxySecret: nextOpts.proxySecret.trim() || prev.proxySecret,
+    }));
+  };
+
+  const handleDownloadZip = async () => {
+    const validation = validateAppwriteBundleOptions(bundleOpts);
+    if (!validation.valid) {
+      setBundleErrors(validation.errors);
+      setBundleNotice(null);
+      return;
+    }
+    setBundleErrors({});
+    setIsBuildingZip(true);
+    setBundleNotice(null);
+
+    try {
+      syncBundleIdsToConnection(bundleOpts);
+      const blob = await createAppwriteBundleZip(
+        bundleOpts,
+        appwriteFunctionMainJs,
+        appwriteFunctionPackageJson
+      );
+      const fileSlug =
+        bundleOpts.functionId
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, '-') || 'nuvra-appwrite-function';
+      const filename = `${fileSlug}-appwrite.zip`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setBundleNotice({
+        ok: true,
+        message: `Downloaded ${filename} with pre-configured Appwrite manifest & proxy code. Extract and run "npx appwrite-cli push functions" or upload to Appwrite.`,
+      });
+    } catch (err) {
+      setBundleNotice({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not generate Appwrite deployment ZIP.',
+      });
+    } finally {
+      setIsBuildingZip(false);
     }
   };
 
@@ -167,7 +333,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex gap-1 border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800">
+        <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800">
           <button
             type="button"
             onClick={() => setActiveTab('connection')}
@@ -181,6 +347,27 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => {
+              setBundleOpts((prev) => ({
+                ...prev,
+                endpoint: draft.endpoint || prev.endpoint,
+                projectId: draft.projectId || prev.projectId,
+                functionId: draft.functionId || prev.functionId,
+                proxySecret: draft.proxySecret ?? prev.proxySecret,
+              }));
+              setActiveTab('bundle-zip');
+            }}
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              activeTab === 'bundle-zip'
+                ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+            }`}
+          >
+            <FileArchive className="h-3.5 w-3.5" />
+            <span>Deploy ZIP Builder</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('function-code')}
             className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'function-code'
@@ -188,7 +375,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            Appwrite Function Code
+            Function Source
           </button>
         </div>
 
@@ -420,6 +607,586 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 </div>
               )}
             </form>
+          ) : activeTab === 'bundle-zip' ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+                Fill in your Appwrite Project ID, Function ID, and provider settings below to export a ready-to-deploy <strong>.zip</strong> package (<code className="font-mono">src/main.js</code>, <code className="font-mono">src/runtime-config.json</code>, <code className="font-mono">package.json</code>, <code className="font-mono">appwrite.config.json</code>, and <code className="font-mono">DEPLOY.md</code>).
+              </div>
+
+              {/* Project & Function Identity */}
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="bundle-project-id"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Appwrite Project ID *
+                  </label>
+                  <input
+                    id="bundle-project-id"
+                    type="text"
+                    value={bundleOpts.projectId}
+                    onChange={(e) => {
+                      setBundleOpts((prev) => ({ ...prev, projectId: e.target.value }));
+                      setBundleErrors((prev) => ({ ...prev, projectId: undefined }));
+                      setBundleNotice(null);
+                    }}
+                    placeholder="67a1b2c3001122334455"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {bundleErrors.projectId && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      {bundleErrors.projectId}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-function-id"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Function ID *
+                  </label>
+                  <input
+                    id="bundle-function-id"
+                    type="text"
+                    value={bundleOpts.functionId}
+                    onChange={(e) => {
+                      setBundleOpts((prev) => ({ ...prev, functionId: e.target.value }));
+                      setBundleErrors((prev) => ({ ...prev, functionId: undefined }));
+                      setBundleNotice(null);
+                    }}
+                    placeholder="nuvra-ai-proxy"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {bundleErrors.functionId && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      {bundleErrors.functionId}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-function-name"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Function Name *
+                  </label>
+                  <input
+                    id="bundle-function-name"
+                    type="text"
+                    value={bundleOpts.functionName}
+                    onChange={(e) => {
+                      setBundleOpts((prev) => ({ ...prev, functionName: e.target.value }));
+                      setBundleErrors((prev) => ({ ...prev, functionName: undefined }));
+                    }}
+                    placeholder="Nuvra AI Proxy"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {bundleErrors.functionName && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      {bundleErrors.functionName}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-endpoint"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Appwrite API Endpoint *
+                  </label>
+                  <input
+                    id="bundle-endpoint"
+                    type="url"
+                    value={bundleOpts.endpoint}
+                    onChange={(e) => {
+                      setBundleOpts((prev) => ({ ...prev, endpoint: e.target.value }));
+                      setBundleErrors((prev) => ({ ...prev, endpoint: undefined }));
+                    }}
+                    placeholder="https://cloud.appwrite.io/v1"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {bundleErrors.endpoint && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      {bundleErrors.endpoint}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-runtime"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Node.js Runtime
+                  </label>
+                  <select
+                    id="bundle-runtime"
+                    value={bundleOpts.runtime}
+                    onChange={(e) =>
+                      setBundleOpts((prev) => ({
+                        ...prev,
+                        runtime: e.target.value as AppwriteNodeRuntime,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    {APPWRITE_NODE_RUNTIMES.map((rt) => (
+                      <option key={rt.id} value={rt.id}>
+                        {rt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-execute-access"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Execute Access
+                  </label>
+                  <select
+                    id="bundle-execute-access"
+                    value={bundleOpts.executeAccess}
+                    onChange={(e) =>
+                      setBundleOpts((prev) => ({
+                        ...prev,
+                        executeAccess: e.target.value as AppwriteExecuteAccess,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="any">Any (public SPA + CORS / Proxy Secret)</option>
+                    <option value="users">Authenticated Appwrite Users only</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Upstream AI Provider */}
+              <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="bundle-provider-preset"
+                      className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      Upstream AI Provider
+                    </label>
+                    <select
+                      id="bundle-provider-preset"
+                      value={bundleOpts.upstreamPreset}
+                      onChange={(e) =>
+                        handlePresetChange(e.target.value as UpstreamProviderPresetId)
+                      }
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    >
+                      {UPSTREAM_PROVIDER_PRESETS.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bundle-timeout-ms"
+                      className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      Upstream Timeout (ms)
+                    </label>
+                    <input
+                      id="bundle-timeout-ms"
+                      type="number"
+                      min={5000}
+                      max={120000}
+                      step={1000}
+                      value={bundleOpts.timeoutMs}
+                      onChange={(e) => {
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          timeoutMs: Number(e.target.value) || 55000,
+                        }));
+                        setBundleErrors((prev) => ({ ...prev, timeoutMs: undefined }));
+                      }}
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    {bundleErrors.timeoutMs && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                        {bundleErrors.timeoutMs}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-upstream-url"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Upstream Base URL (<code className="font-mono">UPSTREAM_BASE_URL</code>)
+                  </label>
+                  <input
+                    id="bundle-upstream-url"
+                    type="url"
+                    value={bundleOpts.upstreamBaseUrl}
+                    onChange={(e) => {
+                      setBundleOpts((prev) => ({
+                        ...prev,
+                        upstreamPreset: 'custom',
+                        upstreamBaseUrl: e.target.value,
+                      }));
+                      setBundleErrors((prev) => ({ ...prev, upstreamBaseUrl: undefined }));
+                    }}
+                    placeholder="https://integrate.api.nvidia.com/v1"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {bundleErrors.upstreamBaseUrl && (
+                    <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                      {bundleErrors.upstreamBaseUrl}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bundle-api-key"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Upstream API Key (optional · never saved in browser)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="bundle-api-key"
+                      type={showBundleApiKey ? 'text' : 'password'}
+                      value={bundleOpts.apiKey}
+                      onChange={(e) =>
+                        setBundleOpts((prev) => ({ ...prev, apiKey: e.target.value }))
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={
+                        UPSTREAM_PROVIDER_PRESETS.find(
+                          (p) => p.id === bundleOpts.upstreamPreset
+                        )?.keyPlaceholder || 'nvapi-...'
+                      }
+                      className="w-full rounded-xl border border-zinc-300 bg-white py-2 pr-10 pl-3 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBundleApiKey((prev) => !prev)}
+                      aria-label={showBundleApiKey ? 'Hide API key' : 'Show API key'}
+                      className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    >
+                      {showBundleApiKey ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* CORS & Security */}
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="bundle-allowed-origin"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      Allowed CORS Origin
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const origin = getBrowserOrigin();
+                        if (origin) {
+                          setBundleOpts((prev) => ({ ...prev, allowedOrigin: origin }));
+                        }
+                      }}
+                      className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      Use current origin
+                    </button>
+                  </div>
+                  <input
+                    id="bundle-allowed-origin"
+                    type="text"
+                    value={bundleOpts.allowedOrigin}
+                    onChange={(e) =>
+                      setBundleOpts((prev) => ({ ...prev, allowedOrigin: e.target.value }))
+                    }
+                    placeholder="https://yourdomain.com"
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="bundle-proxy-secret"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      Proxy Secret (<code className="font-mono">X-Proxy-Secret</code>)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          proxySecret: generateProxySecret(24),
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Generate</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="bundle-proxy-secret"
+                      type={showBundleProxySecret ? 'text' : 'password'}
+                      value={bundleOpts.proxySecret}
+                      onChange={(e) =>
+                        setBundleOpts((prev) => ({ ...prev, proxySecret: e.target.value }))
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Optional shared secret"
+                      className="w-full rounded-xl border border-zinc-300 bg-white py-2 pr-10 pl-3 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBundleProxySecret((prev) => !prev)}
+                      aria-label={
+                        showBundleProxySecret ? 'Hide proxy secret' : 'Show proxy secret'
+                      }
+                      className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    >
+                      {showBundleProxySecret ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Per-User Login Key Lookup */}
+              <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  Per-User Key Lookup (From Logged-In Account)
+                </div>
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="bundle-auth-api-url"
+                      className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      User Auth / cPanel API URL (<code className="font-mono">AUTH_API_URL</code>)
+                    </label>
+                    <input
+                      id="bundle-auth-api-url"
+                      type="url"
+                      value={bundleOpts.authApiUrl}
+                      onChange={(e) => {
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          authApiUrl: e.target.value,
+                        }));
+                        setBundleErrors((prev) => ({ ...prev, authApiUrl: undefined }));
+                      }}
+                      placeholder="https://api.yourdomain.com"
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    {bundleErrors.authApiUrl && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                        {bundleErrors.authApiUrl}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="bundle-auth-bridge-secret"
+                        className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                      >
+                        Bridge Secret (<code className="font-mono">AUTH_BRIDGE_SECRET</code>)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBundleOpts((prev) => ({
+                            ...prev,
+                            authBridgeSecret: generateProxySecret(24),
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Generate</span>
+                      </button>
+                    </div>
+                    <input
+                      id="bundle-auth-bridge-secret"
+                      type="text"
+                      value={bundleOpts.authBridgeSecret}
+                      onChange={(e) =>
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          authBridgeSecret: e.target.value,
+                        }))
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Matches cPanel config.php bridge_secret"
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bundleOpts.allowClientApiKey}
+                      onChange={(e) =>
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          allowClientApiKey: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
+                    />
+                    <span>
+                      Allow local-account key header (<code className="font-mono">ALLOW_CLIENT_API_KEY=true</code>) when testing without a cPanel auth server
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bundleOpts.requireUserApiKey}
+                      onChange={(e) =>
+                        setBundleOpts((prev) => ({
+                          ...prev,
+                          requireUserApiKey: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
+                    />
+                    <span>
+                      Require user&apos;s own login API key (<code className="font-mono">REQUIRE_USER_API_KEY=true</code>, disable server fallback key)
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bundleOpts.embedSecretsInBundle}
+                    onChange={(e) =>
+                      setBundleOpts((prev) => ({
+                        ...prev,
+                        embedSecretsInBundle: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
+                  />
+                  <span>
+                    Include API key &amp; Proxy Secret inside <code className="font-mono">src/runtime-config.json</code> and <code className="font-mono">.env</code> so the function works immediately on upload (added to <code className="font-mono">.gitignore</code> — only use for direct/private deploy).
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bundleOpts.allowLocalUpstream}
+                    onChange={(e) =>
+                      setBundleOpts((prev) => ({
+                        ...prev,
+                        allowLocalUpstream: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300 accent-emerald-600"
+                  />
+                  <span>
+                    Allow local/HTTP upstream (<code className="font-mono">ALLOW_LOCAL_UPSTREAM=true</code>)
+                  </span>
+                </label>
+              </div>
+
+              {bundleNotice && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    bundleNotice.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'
+                  }`}
+                >
+                  {bundleNotice.message}
+                </div>
+              )}
+
+              {/* Generated Bundle Preview */}
+              <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
+                <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-300">
+                  <div className="flex items-center gap-1 overflow-x-auto">
+                    {Object.keys(generatedFiles).map((filePath) => (
+                      <button
+                        key={filePath}
+                        type="button"
+                        onClick={() => setPreviewFilePath(filePath)}
+                        className={`rounded-md px-2 py-1 font-mono text-[11px] whitespace-nowrap transition-colors ${
+                          previewFilePath === filePath
+                            ? 'bg-zinc-800 text-emerald-400'
+                            : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
+                        }`}
+                      >
+                        {filePath}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopySnippet(
+                        'preview',
+                        generatedFiles[previewFilePath] || ''
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
+                  >
+                    {copiedCode === 'preview' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="max-h-44 overflow-auto p-3.5 font-mono text-[11px] text-zinc-100">
+                  <code>{generatedFiles[previewFilePath] || ''}</code>
+                </pre>
+              </div>
+            </div>
           ) : (
             <div className="space-y-4 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
               <ol className="list-decimal space-y-1.5 pl-4">
@@ -533,6 +1300,29 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 </button>
               </div>
             </>
+          ) : activeTab === 'bundle-zip' ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  syncBundleIdsToConnection(bundleOpts);
+                  setActiveTab('connection');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Apply IDs to Connection</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadZip}
+                disabled={isBuildingZip}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{isBuildingZip ? 'Building ZIP…' : 'Download Deploy ZIP'}</span>
+              </button>
+            </div>
           ) : (
             <div className="flex w-full justify-end">
               <button

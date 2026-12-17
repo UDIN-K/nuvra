@@ -121,12 +121,23 @@ export interface ArtifactItem {
   blockIndex?: number;
 }
 
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+  displayUrl?: string;
+  source: 'duckduckgo';
+}
+
 export interface MessageVariant {
   content: string;
   reasoning?: string;
   modelId?: string;
   durationMs?: number;
   isError?: boolean;
+  webSearchQuery?: string;
+  webSearchResults?: WebSearchResult[];
+  webSearchWarning?: string;
 }
 
 export interface ChatMessage {
@@ -140,6 +151,9 @@ export interface ChatMessage {
   durationMs?: number;
   sourceMode?: AppwriteConnectionMode;
   isError?: boolean;
+  webSearchQuery?: string;
+  webSearchResults?: WebSearchResult[];
+  webSearchWarning?: string;
   variants?: MessageVariant[];
   activeVariantIndex?: number;
 }
@@ -181,6 +195,7 @@ export interface Conversation {
   aiMode: AiModeId;
   effortLevel: EffortLevel;
   extendedThinking: boolean;
+  webSearchEnabled?: boolean;
   activeSkillIds: string[];
   pinned?: boolean;
   systemPrompt: string;
@@ -226,3 +241,15 @@ export interface CpanelSyncConfig {
 
 export type SyncStateStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
 
+export type UserApiKeyProvider = 'nvidia' | 'openai-compatible';
+
+export interface UserApiKeyItem {
+  id: string;
+  label: string;
+  provider: UserApiKeyProvider;
+  keyHint: string;
+  isActive: boolean;
+  priority: number;
+  lastUsedAt?: number | null;
+  createdAt: number;
+}

@@ -26,8 +26,10 @@ import { AI_MODES, EFFORT_LEVELS, STARTER_PROMPTS } from './data/models';
 import {
   fetchAvailableModels,
   runChatCompletion,
+  runDuckDuckGoSearch,
 } from './services/appwriteClient';
 import {
+  getLocalActiveApiKeys,
   getUserInitials,
   logoutUser,
   mergeWorkspaceSnapshots,
@@ -90,6 +92,7 @@ import {
   MAX_BACKUP_BYTES,
   parseWorkspaceBackup,
 } from './utils/workspaceBackup';
+import { buildSearchQueryFromPrompt } from './utils/webSearch';
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
@@ -137,6 +140,7 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession | null>(loadAuthSession);
+  const [localKeysVersion, setLocalKeysVersion] = useState(0);
   const [cpanelSyncConfig, setCpanelSyncConfig] =
     useState<CpanelSyncConfig>(loadCpanelSyncConfig);
   const [syncStatus, setSyncStatus] = useState<SyncStateStatus>(() =>
@@ -150,6 +154,18 @@ export default function App() {
     ok: boolean;
     message: string;
   } | null>(null);
+
+  const userAuthForProxy = useMemo(() => {
+    void localKeysVersion;
+    if (!authSession) return undefined;
+    return {
+      authToken: authSession.token,
+      clientApiKeys:
+        authSession.source === 'local-fallback'
+          ? getLocalActiveApiKeys(authSession)
+          : undefined,
+    };
+  }, [authSession, localKeysVersion]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -274,6 +290,7 @@ export default function App() {
       aiMode: activeConversation?.aiMode || 'standard',
       effortLevel: inheritedEffort,
       extendedThinking: inheritedThinking,
+      webSearchEnabled: Boolean(activeConversation?.webSearchEnabled),
       maxTokens: activeConversation?.maxTokens || 2048,
       activeSkillIds: activeConversation?.activeSkillIds || [],
     });
@@ -288,6 +305,7 @@ export default function App() {
     activeConversation?.aiMode,
     activeConversation?.effortLevel,
     activeConversation?.extendedThinking,
+    activeConversation?.webSearchEnabled,
     activeConversation?.maxTokens,
     activeConversation?.activeSkillIds,
   ]);
@@ -347,11 +365,17 @@ export default function App() {
       aiMode: AiModeId,
       effortLevel: EffortLevel,
       extendedThinking: boolean,
+      webSearchEnabled: boolean,
       skillsForRun: HermesSkill[],
       existingAssistantToAppend?: ChatMessage
     ) => {
       const assistantMsgId = existingAssistantToAppend?.id || generateId('msg');
       const startedAt = Date.now();
+      const latestUserPrompt =
+        [...historyForApi].reverse().find((m) => m.role === 'user')?.content || '';
+      const initialSearchQuery = webSearchEnabled
+        ? buildSearchQueryFromPrompt(latestUserPrompt, historyForApi)
+        : '';
 
       const priorVariants: MessageVariant[] = existingAssistantToAppend
         ? existingAssistantToAppend.variants && existingAssistantToAppend.variants.length > 0
@@ -363,6 +387,9 @@ export default function App() {
                 modelId: existingAssistantToAppend.modelId,
                 durationMs: existingAssistantToAppend.durationMs,
                 isError: existingAssistantToAppend.isError,
+                webSearchQuery: existingAssistantToAppend.webSearchQuery,
+                webSearchResults: existingAssistantToAppend.webSearchResults,
+                webSearchWarning: existingAssistantToAppend.webSearchWarning,
               },
             ]
         : [];
@@ -375,8 +402,17 @@ export default function App() {
         modelId,
         createdAt: startedAt,
         sourceMode: appwriteConfig.mode,
+        webSearchQuery: initialSearchQuery || undefined,
         variants: priorVariants.length > 0
-          ? [...priorVariants, { content: '', reasoning: '', modelId }]
+          ? [
+              ...priorVariants,
+              {
+                content: '',
+                reasoning: '',
+                modelId,
+                webSearchQuery: initialSearchQuery || undefined,
+              },
+            ]
           : undefined,
         activeVariantIndex: priorVariants.length > 0 ? priorVariants.length : undefined,
       };
@@ -393,7 +429,48 @@ export default function App() {
 
       setTimeout(scrollToBottom, 40);
 
+      let resolvedSearchQuery = initialSearchQuery;
+      let resolvedSearchResults = undefined as ChatMessage['webSearchResults'];
+      let resolvedSearchWarning = undefined as string | undefined;
+
       try {
+        if (webSearchEnabled && initialSearchQuery) {
+          const searchRes = await runDuckDuckGoSearch(appwriteConfig, initialSearchQuery, {
+            maxResults: 5,
+            signal: controller.signal,
+            userAuth: userAuthForProxy,
+          });
+          resolvedSearchQuery = searchRes.query;
+          resolvedSearchResults = searchRes.results;
+          resolvedSearchWarning = searchRes.warning;
+
+          updateConversation(convId, (conv) => ({
+            ...conv,
+            messages: conv.messages.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    webSearchQuery: resolvedSearchQuery,
+                    webSearchResults: resolvedSearchResults,
+                    webSearchWarning: resolvedSearchWarning,
+                    variants: m.variants
+                      ? m.variants.map((v, idx) =>
+                          idx === m.variants!.length - 1
+                            ? {
+                                ...v,
+                                webSearchQuery: resolvedSearchQuery,
+                                webSearchResults: resolvedSearchResults,
+                                webSearchWarning: resolvedSearchWarning,
+                              }
+                            : v
+                        )
+                      : undefined,
+                  }
+                : m
+            ),
+          }));
+        }
+
         const result = await runChatCompletion(
           appwriteConfig,
           historyForApi,
@@ -425,6 +502,9 @@ export default function App() {
               undefined,
               modelOverrides[modelId]
             ),
+            userAuth: userAuthForProxy,
+            webSearchQuery: resolvedSearchQuery || undefined,
+            webSearchResults: resolvedSearchResults,
           }
         );
 
@@ -442,6 +522,9 @@ export default function App() {
                         reasoning: result.reasoning,
                         modelId,
                         durationMs,
+                        webSearchQuery: resolvedSearchQuery || undefined,
+                        webSearchResults: resolvedSearchResults,
+                        webSearchWarning: resolvedSearchWarning,
                       }
                     : v
                 )
@@ -451,6 +534,9 @@ export default function App() {
               content: result.content,
               reasoning: result.reasoning,
               durationMs,
+              webSearchQuery: resolvedSearchQuery || undefined,
+              webSearchResults: resolvedSearchResults,
+              webSearchWarning: resolvedSearchWarning,
               variants: nextVariants,
             };
           }),
@@ -486,6 +572,9 @@ export default function App() {
                         modelId,
                         durationMs,
                         isError,
+                        webSearchQuery: m.webSearchQuery,
+                        webSearchResults: m.webSearchResults,
+                        webSearchWarning: m.webSearchWarning,
                       }
                     : v
                 )
@@ -506,7 +595,15 @@ export default function App() {
         setStreamingMessageId(null);
       }
     },
-    [appwriteConfig, handleOpenArtifact, modelOverrides, models, scrollToBottom, updateConversation]
+    [
+      appwriteConfig,
+      handleOpenArtifact,
+      modelOverrides,
+      models,
+      scrollToBottom,
+      updateConversation,
+      userAuthForProxy,
+    ]
   );
 
   const handleSend = useCallback(
@@ -565,6 +662,7 @@ export default function App() {
         activeConversation.aiMode || 'standard',
         activeConversation.effortLevel || 'medium',
         effectiveThinking,
+        Boolean(activeConversation.webSearchEnabled),
         activeSkills
       );
     },
@@ -599,6 +697,7 @@ export default function App() {
       activeConversation.aiMode || 'standard',
       activeConversation.effortLevel || 'medium',
       Boolean(activeConversation.extendedThinking),
+      Boolean(activeConversation.webSearchEnabled),
       activeSkills,
       last
     );
@@ -621,6 +720,9 @@ export default function App() {
             modelId: v.modelId ?? m.modelId,
             durationMs: v.durationMs ?? m.durationMs,
             isError: v.isError,
+            webSearchQuery: v.webSearchQuery,
+            webSearchResults: v.webSearchResults,
+            webSearchWarning: v.webSearchWarning,
             activeVariantIndex: nextIndex,
           };
         }),
@@ -650,6 +752,7 @@ export default function App() {
         activeConversation.aiMode || 'standard',
         activeConversation.effortLevel || 'medium',
         Boolean(activeConversation.extendedThinking),
+        Boolean(activeConversation.webSearchEnabled),
         activeSkills
       );
     },
@@ -675,17 +778,17 @@ export default function App() {
       return;
     }
     setIsRefreshingModels(true);
-    const res = await fetchAvailableModels(appwriteConfig);
+    const res = await fetchAvailableModels(appwriteConfig, userAuthForProxy);
     if (!res.error && res.fromLive) {
       handleModelsSynced(res.models);
     }
     setIsRefreshingModels(false);
-  }, [appwriteConfig, handleModelsSynced]);
+  }, [appwriteConfig, handleModelsSynced, userAuthForProxy]);
 
   useEffect(() => {
     if (appwriteConfig.mode === 'preview') return;
     let cancelled = false;
-    fetchAvailableModels(appwriteConfig).then((res) => {
+    fetchAvailableModels(appwriteConfig, userAuthForProxy).then((res) => {
       if (!cancelled && !res.error && res.fromLive) {
         handleModelsSynced(res.models);
       }
@@ -693,21 +796,21 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [appwriteConfig, handleModelsSynced]);
+  }, [appwriteConfig, handleModelsSynced, userAuthForProxy]);
 
   const handleSaveAppwriteConfig = useCallback(
     (next: AppwriteConfig) => {
       setAppwriteConfig(next);
       saveAppwriteConfig(next);
       if (next.mode !== 'preview') {
-        fetchAvailableModels(next).then((res) => {
+        fetchAvailableModels(next, userAuthForProxy).then((res) => {
           if (!res.error && res.fromLive) {
             handleModelsSynced(res.models);
           }
         });
       }
     },
-    [handleModelsSynced]
+    [handleModelsSynced, userAuthForProxy]
   );
 
   const handleSaveCustomPrompts = useCallback((next: PromptTemplate[]) => {
@@ -1213,6 +1316,14 @@ export default function App() {
     });
   }, [activeConversation, activeModelCapabilities.reasoningMode, updateConversation]);
 
+  const handleToggleWebSearch = useCallback(() => {
+    if (!activeConversation) return;
+    updateConversation(activeConversation.id, (c) => ({
+      ...c,
+      webSearchEnabled: !c.webSearchEnabled,
+    }));
+  }, [activeConversation, updateConversation]);
+
   const handleChangeEffortLevel = useCallback(
     (effortLevel: EffortLevel) => {
       if (!activeConversation) return;
@@ -1485,6 +1596,7 @@ export default function App() {
                   aiMode={activeConversation.aiMode || 'standard'}
                   effortLevel={activeConversation.effortLevel || 'medium'}
                   extendedThinking={Boolean(activeConversation.extendedThinking)}
+                  webSearchEnabled={Boolean(activeConversation.webSearchEnabled)}
                   installedSkills={installedSkills}
                   activeSkillIds={activeConversation.activeSkillIds || []}
                   systemPrompt={activeConversation.systemPrompt}
@@ -1511,6 +1623,7 @@ export default function App() {
                   onChangeAiMode={handleChangeAiMode}
                   onChangeEffortLevel={handleChangeEffortLevel}
                   onToggleThinking={handleToggleThinking}
+                  onToggleWebSearch={handleToggleWebSearch}
                   onToggleActiveSkill={handleToggleActiveSkill}
                   onClearActiveSkills={handleClearActiveSkills}
                   onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
@@ -1580,6 +1693,7 @@ export default function App() {
                     aiMode={activeConversation.aiMode || 'standard'}
                     effortLevel={activeConversation.effortLevel || 'medium'}
                     extendedThinking={Boolean(activeConversation.extendedThinking)}
+                    webSearchEnabled={Boolean(activeConversation.webSearchEnabled)}
                     installedSkills={installedSkills}
                     activeSkillIds={activeConversation.activeSkillIds || []}
                     systemPrompt={activeConversation.systemPrompt}
@@ -1605,6 +1719,7 @@ export default function App() {
                     onChangeAiMode={handleChangeAiMode}
                     onChangeEffortLevel={handleChangeEffortLevel}
                     onToggleThinking={handleToggleThinking}
+                    onToggleWebSearch={handleToggleWebSearch}
                     onToggleActiveSkill={handleToggleActiveSkill}
                     onClearActiveSkills={handleClearActiveSkills}
                     onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
@@ -1641,6 +1756,10 @@ export default function App() {
       <AppwriteModal
         isOpen={appwriteModalOpen}
         config={appwriteConfig}
+        defaultAuthApiUrl={
+          cpanelSyncConfig.mode === 'cpanel-api' ? cpanelSyncConfig.apiBaseUrl : ''
+        }
+        userAuth={userAuthForProxy}
         onSave={handleSaveAppwriteConfig}
         onModelsSynced={handleModelsSynced}
         onClose={() => setAppwriteModalOpen(false)}
@@ -1693,6 +1812,7 @@ export default function App() {
         onExportBackup={handleExportWorkspaceBackup}
         onImportBackup={handleImportWorkspaceBackup}
         onSignOut={handleSignOut}
+        onApiKeysChanged={() => setLocalKeysVersion((v) => v + 1)}
         onClose={() => setAccountModalOpen(false)}
       />
 

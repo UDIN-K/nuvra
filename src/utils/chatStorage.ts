@@ -40,6 +40,7 @@ export function createConversation(
     aiMode: 'standard',
     effortLevel: 'medium',
     extendedThinking: false,
+    webSearchEnabled: false,
     activeSkillIds: [],
     pinned: false,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
@@ -170,6 +171,7 @@ export function loadConversations(): Conversation[] {
     return parsed.map((c: Partial<Conversation>) => ({
       ...createConversation(),
       ...c,
+      webSearchEnabled: Boolean(c.webSearchEnabled),
       activeSkillIds: Array.isArray(c.activeSkillIds) ? c.activeSkillIds : [],
     }));
   } catch {

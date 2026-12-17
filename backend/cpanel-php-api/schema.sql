@@ -42,3 +42,21 @@ CREATE TABLE IF NOT EXISTS user_uploads (
   CONSTRAINT fk_user_uploads_user
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_api_keys (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  label VARCHAR(120) NOT NULL,
+  provider VARCHAR(40) NOT NULL DEFAULT 'nvidia',
+  key_ciphertext TEXT NOT NULL,
+  key_hint VARCHAR(32) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  priority INT NOT NULL DEFAULT 0,
+  last_used_at BIGINT UNSIGNED NULL,
+  created_at BIGINT UNSIGNED NOT NULL,
+  INDEX idx_user_api_keys_user_id (user_id),
+  INDEX idx_user_api_keys_active (user_id, is_active, priority),
+  CONSTRAINT fk_user_api_keys_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

@@ -5,10 +5,13 @@ import type {
   HermesSkill,
   PromptTemplate,
   UserAccount,
+  UserApiKeyItem,
+  UserApiKeyProvider,
 } from '../types/chat';
 
 export const LOCAL_USERS_STORAGE_KEY = 'nuvra_studio_local_users_v1';
 export const LOCAL_USER_SYNC_PREFIX = 'nuvra_studio_user_sync_v1_';
+export const LOCAL_USER_API_KEYS_PREFIX = 'nuvra_studio_user_api_keys_v1_';
 
 export const AVATAR_COLORS = [
   '#059669',
@@ -758,6 +761,343 @@ export async function pullWorkspaceSync(
   }
 }
 
+// -----------------------------------------------------------------------------
+// Per-User Multi-API-Key Vault (Pulled by Backend via Login Session)
+// -----------------------------------------------------------------------------
+export interface NewUserApiKeyEntry {
+  label?: string;
+  apiKey: string;
+  provider?: UserApiKeyProvider;
+}
+
+interface StoredLocalUserApiKey extends UserApiKeyItem {
+  rawKey: string;
+}
+
+export function maskApiKeyHint(rawKey: string): string {
+  const clean = rawKey.trim();
+  if (clean.length <= 8) {
+    return '*'.repeat(Math.max(4, clean.length));
+  }
+  const prefix = clean.startsWith('nvapi-') ? 'nvapi-' : clean.slice(0, 4);
+  const tail = clean.slice(-4);
+  return `${prefix}••••${tail}`;
+}
+
+export function parseBulkApiKeysInput(
+  rawText: string,
+  defaultProvider: UserApiKeyProvider = 'nvidia'
+): { entries: NewUserApiKeyEntry[]; invalidLines: number } {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#'));
+
+  const entries: NewUserApiKeyEntry[] = [];
+  let invalidLines = 0;
+
+  for (const line of lines) {
+    let label = '';
+    let apiKey = line;
+
+    const pipeIdx = line.indexOf('|');
+    const commaIdx = line.indexOf(',');
+    const sepIdx =
+      pipeIdx > 0 ? pipeIdx : commaIdx > 0 ? commaIdx : -1;
+
+    if (sepIdx > 0) {
+      label = line.slice(0, sepIdx).trim();
+      apiKey = line.slice(sepIdx + 1).trim();
+    }
+
+    if (apiKey.length < 8 || apiKey.length > 512 || /\s/.test(apiKey)) {
+      invalidLines += 1;
+      continue;
+    }
+
+    entries.push({
+      label: label || `NVIDIA Key #${entries.length + 1}`,
+      apiKey,
+      provider: defaultProvider,
+    });
+  }
+
+  return { entries, invalidLines };
+}
+
+function loadLocalApiKeyRecords(
+  userId: string,
+  storage?: StorageLike
+): StoredLocalUserApiKey[] {
+  const store = getBrowserStorage(storage);
+  if (!store) return [];
+  try {
+    const raw = store.getItem(`${LOCAL_USER_API_KEYS_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalApiKeyRecords(
+  userId: string,
+  records: StoredLocalUserApiKey[],
+  storage?: StorageLike
+): void {
+  const store = getBrowserStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(`${LOCAL_USER_API_KEYS_PREFIX}${userId}`, JSON.stringify(records));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function toPublicApiKeyItem(rec: StoredLocalUserApiKey): UserApiKeyItem {
+  return {
+    id: rec.id,
+    label: rec.label,
+    provider: rec.provider,
+    keyHint: rec.keyHint,
+    isActive: rec.isActive,
+    priority: rec.priority,
+    lastUsedAt: rec.lastUsedAt ?? null,
+    createdAt: rec.createdAt,
+  };
+}
+
+export function getLocalActiveApiKeys(
+  session: AuthSession | null,
+  storage?: StorageLike
+): string[] {
+  if (!session || session.source !== 'local-fallback') return [];
+  return loadLocalApiKeyRecords(session.user.id, storage)
+    .filter((rec) => rec.isActive && rec.rawKey.trim().length >= 8)
+    .sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)
+    .map((rec) => rec.rawKey.trim());
+}
+
+export async function listUserApiKeys(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  storage?: StorageLike
+): Promise<{ ok: boolean; keys: UserApiKeyItem[]; error?: string }> {
+  if (config.mode === 'cpanel-api' && session.source === 'cpanel-api') {
+    const check = validateCpanelConfig(config);
+    if (!check.valid) return { ok: false, keys: [], error: check.error };
+    try {
+      const res = await fetch(buildCpanelEndpoint(config.apiBaseUrl, '/auth/api-keys'), {
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          Accept: 'application/json',
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          keys: [],
+          error: (data as { error?: string })?.error || `Failed to load API keys (HTTP ${res.status}).`,
+        };
+      }
+      const keys = Array.isArray((data as { keys?: UserApiKeyItem[] }).keys)
+        ? (data as { keys: UserApiKeyItem[] }).keys
+        : [];
+      return { ok: true, keys };
+    } catch (err) {
+      return {
+        ok: false,
+        keys: [],
+        error: err instanceof Error ? err.message : 'Network error loading API keys.',
+      };
+    }
+  }
+
+  const records = loadLocalApiKeyRecords(session.user.id, storage)
+    .sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)
+    .map(toPublicApiKeyItem);
+  return { ok: true, keys: records };
+}
+
+export async function addUserApiKeys(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  entries: NewUserApiKeyEntry[],
+  storage?: StorageLike
+): Promise<{ ok: boolean; keys: UserApiKeyItem[]; error?: string }> {
+  const cleaned = entries
+    .map((entry, idx) => ({
+      label: (entry.label || '').trim() || `NVIDIA Key #${idx + 1}`,
+      apiKey: entry.apiKey.trim(),
+      provider: entry.provider || 'nvidia',
+    }))
+    .filter((entry) => entry.apiKey.length >= 8 && entry.apiKey.length <= 512 && !/\s/.test(entry.apiKey));
+
+  if (cleaned.length === 0) {
+    return {
+      ok: false,
+      keys: [],
+      error: 'Enter at least one valid API key (8+ characters, no spaces).',
+    };
+  }
+
+  if (config.mode === 'cpanel-api' && session.source === 'cpanel-api') {
+    const check = validateCpanelConfig(config);
+    if (!check.valid) return { ok: false, keys: [], error: check.error };
+    try {
+      const res = await fetch(buildCpanelEndpoint(config.apiBaseUrl, '/auth/api-keys'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ keys: cleaned }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          keys: [],
+          error: (data as { error?: string })?.error || `Could not save API keys (HTTP ${res.status}).`,
+        };
+      }
+      const created = Array.isArray((data as { keys?: UserApiKeyItem[] }).keys)
+        ? (data as { keys: UserApiKeyItem[] }).keys
+        : [];
+      return { ok: true, keys: created };
+    } catch (err) {
+      return {
+        ok: false,
+        keys: [],
+        error: err instanceof Error ? err.message : 'Network error saving API keys.',
+      };
+    }
+  }
+
+  const existing = loadLocalApiKeyRecords(session.user.id, storage);
+  let nextPriority = existing.reduce((max, item) => Math.max(max, item.priority), -1) + 1;
+  const now = Date.now();
+  const added: StoredLocalUserApiKey[] = cleaned.map((entry, idx) => ({
+    id: `key_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}_${idx}`,
+    label: entry.label,
+    provider: entry.provider,
+    keyHint: maskApiKeyHint(entry.apiKey),
+    rawKey: entry.apiKey,
+    isActive: true,
+    priority: nextPriority++,
+    lastUsedAt: null,
+    createdAt: now + idx,
+  }));
+
+  const updated = [...existing, ...added];
+  saveLocalApiKeyRecords(session.user.id, updated, storage);
+  return { ok: true, keys: added.map(toPublicApiKeyItem) };
+}
+
+export async function updateUserApiKey(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  keyId: string,
+  patch: { label?: string; isActive?: boolean; makePrimary?: boolean },
+  storage?: StorageLike
+): Promise<{ ok: boolean; key?: UserApiKeyItem; error?: string }> {
+  if (config.mode === 'cpanel-api' && session.source === 'cpanel-api') {
+    const check = validateCpanelConfig(config);
+    if (!check.valid) return { ok: false, error: check.error };
+    try {
+      const res = await fetch(
+        buildCpanelEndpoint(config.apiBaseUrl, `/auth/api-keys/${encodeURIComponent(keyId)}`),
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify(patch),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: (data as { error?: string })?.error || `Could not update API key (HTTP ${res.status}).`,
+        };
+      }
+      return { ok: true, key: (data as { key?: UserApiKeyItem }).key };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Network error updating API key.',
+      };
+    }
+  }
+
+  const records = loadLocalApiKeyRecords(session.user.id, storage);
+  const target = records.find((r) => r.id === keyId);
+  if (!target) {
+    return { ok: false, error: 'API key not found.' };
+  }
+
+  const nextRecords = records.map((rec) => {
+    if (rec.id !== keyId) {
+      return patch.makePrimary ? { ...rec, priority: rec.priority + 1 } : rec;
+    }
+    return {
+      ...rec,
+      label: patch.label?.trim() ? patch.label.trim() : rec.label,
+      isActive: patch.isActive !== undefined ? patch.isActive : rec.isActive,
+      priority: patch.makePrimary ? 0 : rec.priority,
+    };
+  });
+
+  saveLocalApiKeyRecords(session.user.id, nextRecords, storage);
+  const updated = nextRecords.find((r) => r.id === keyId)!;
+  return { ok: true, key: toPublicApiKeyItem(updated) };
+}
+
+export async function deleteUserApiKey(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  keyId: string,
+  storage?: StorageLike
+): Promise<{ ok: boolean; error?: string }> {
+  if (config.mode === 'cpanel-api' && session.source === 'cpanel-api') {
+    const check = validateCpanelConfig(config);
+    if (!check.valid) return { ok: false, error: check.error };
+    try {
+      const res = await fetch(
+        buildCpanelEndpoint(config.apiBaseUrl, `/auth/api-keys/${encodeURIComponent(keyId)}`),
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${session.token}`,
+          },
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: (data as { error?: string })?.error || `Could not delete API key (HTTP ${res.status}).`,
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Network error deleting API key.',
+      };
+    }
+  }
+
+  const records = loadLocalApiKeyRecords(session.user.id, storage);
+  const next = records.filter((r) => r.id !== keyId);
+  saveLocalApiKeyRecords(session.user.id, next, storage);
+  return { ok: true };
+}
+
 export const CPANEL_API_SPEC = `// Ready-to-deploy PHP 8+ / MySQL API included in /backend/cpanel-php-api/
 // Configure base URL in Account -> cPanel Sync or via VITE_CPANEL_API_URL
 
@@ -785,6 +1125,23 @@ PUT    /auth/profile        (Header: Authorization: Bearer <token>)
 PUT    /auth/password       (Header: Authorization: Bearer <token>)
   Body: { "currentPassword": string, "newPassword": string }
   -> 200 { "ok": true }
+
+GET    /auth/api-keys       (Header: Authorization: Bearer <token>)
+  -> 200 { "keys": [{ "id", "label", "provider", "keyHint", "isActive", "priority", "lastUsedAt", "createdAt" }] }
+
+POST   /auth/api-keys       (Header: Authorization: Bearer <token>)
+  Body: { "keys": [{ "label": string, "apiKey": string, "provider": "nvidia" | "openai-compatible" }] }
+  -> 201 { "keys": [...] }
+
+PUT    /auth/api-keys/{id}  (Header: Authorization: Bearer <token>)
+  Body: { "label"?: string, "isActive"?: boolean, "makePrimary"?: boolean }
+  -> 200 { "key": { ... } }
+
+DELETE /auth/api-keys/{id}  (Header: Authorization: Bearer <token>)
+  -> 200 { "ok": true }
+
+GET    /auth/api-keys/resolve (Headers: Authorization: Bearer <token>, optional X-Bridge-Secret)
+  -> 200 { "userId": string, "keys": [{ "id", "label", "provider", "apiKey" }] }
 
 GET    /sync/state          (Header: Authorization: Bearer <token>)
   -> 200 { "conversations": [...], "customPrompts": [...], "customSkills": [...], "installedSkillIds": [...], "updatedAt": number }
@@ -831,6 +1188,20 @@ CREATE TABLE IF NOT EXISTS user_uploads (
   stored_name VARCHAR(128) NOT NULL,
   mime_type VARCHAR(128) NOT NULL,
   size_bytes BIGINT UNSIGNED NOT NULL,
+  created_at BIGINT UNSIGNED NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_api_keys (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  label VARCHAR(120) NOT NULL,
+  provider VARCHAR(40) NOT NULL DEFAULT 'nvidia',
+  key_ciphertext TEXT NOT NULL,
+  key_hint VARCHAR(32) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  priority INT NOT NULL DEFAULT 0,
+  last_used_at BIGINT UNSIGNED NULL,
   created_at BIGINT UNSIGNED NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`;

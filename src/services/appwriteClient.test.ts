@@ -372,3 +372,54 @@ test('parseNvidiaModelsResponse enriches reasoning, vision, contextWindow, and A
   assert.equal(custom?.capabilitySource, 'metadata');
 });
 
+test('prepareAppwriteRequest forwards user Authorization Bearer and X-Upstream-Api-Key headers', () => {
+  const payload = buildNvidiaPayload(
+    [{ id: '1', role: 'user', content: 'Hi', createdAt: 1 }],
+    '',
+    'meta/llama-3.3-70b-instruct',
+    0.5,
+    512,
+    true
+  );
+
+  const direct = prepareAppwriteRequest(
+    {
+      mode: 'function-url',
+      functionUrl: 'https://demo.appwrite.global/',
+      endpoint: '',
+      projectId: '',
+      functionId: '',
+    },
+    payload,
+    undefined,
+    {
+      authToken: '  sess-token-xyz  ',
+      clientApiKeys: ['nvapi-key-a', '  nvapi-key-b  ', ''],
+    }
+  );
+  const directHeaders = direct.init.headers as Record<string, string>;
+  assert.equal(directHeaders.Authorization, 'Bearer sess-token-xyz');
+  assert.equal(directHeaders['X-Upstream-Api-Key'], 'nvapi-key-a,nvapi-key-b');
+
+  const sdk = prepareAppwriteRequest(
+    {
+      mode: 'appwrite-sdk',
+      functionUrl: '',
+      endpoint: 'https://cloud.appwrite.io/v1',
+      projectId: 'p1',
+      functionId: 'f1',
+    },
+    payload,
+    undefined,
+    {
+      authToken: 'sess-token-xyz',
+      clientApiKeys: ['nvapi-key-a'],
+    }
+  );
+  const innerBody = JSON.parse(String(sdk.init.body)) as {
+    headers: Record<string, string>;
+  };
+  assert.equal(innerBody.headers.Authorization, 'Bearer sess-token-xyz');
+  assert.equal(innerBody.headers['X-Upstream-Api-Key'], 'nvapi-key-a');
+});
+

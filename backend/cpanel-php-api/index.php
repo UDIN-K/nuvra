@@ -30,7 +30,7 @@ if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Vary: Origin');
 }
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept, X-Bridge-Secret');
 header('X-Content-Type-Options: nosniff');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
@@ -102,6 +102,75 @@ function sanitizeUserRow(array $row): array
         'email' => (string) $row['email'],
         'role' => (string) ($row['role'] ?? 'user'),
         'avatarColor' => (string) ($row['avatar_color'] ?? '#059669'),
+        'createdAt' => (int) $row['created_at'],
+    ];
+}
+
+function maskApiKeyHint(string $rawKey): string
+{
+    $clean = trim($rawKey);
+    $len = strlen($clean);
+    if ($len <= 8) {
+        return str_repeat('*', max(4, $len));
+    }
+    $prefix = str_starts_with($clean, 'nvapi-') ? 'nvapi-' : substr($clean, 0, 4);
+    $tail = substr($clean, -4);
+    return $prefix . '••••' . $tail;
+}
+
+function getApiKeyEncryptionKey(array $config): string
+{
+    $configured = trim((string) ($config['api_key_encryption_secret'] ?? ''));
+    if ($configured === '' || str_starts_with($configured, 'CHANGE_ME')) {
+        $configured = (string) ($config['db_name'] ?? '') . '|'
+            . (string) ($config['db_user'] ?? '') . '|'
+            . (string) ($config['db_pass'] ?? '');
+    }
+    return hash('sha256', $configured, true);
+}
+
+function encryptUserApiKey(string $plaintext, array $config): string
+{
+    if (!function_exists('openssl_encrypt')) {
+        sendJson(500, ['error' => 'Server PHP OpenSSL extension is required for API key storage.']);
+    }
+    $key = getApiKeyEncryptionKey($config);
+    $iv = random_bytes(12);
+    $tag = '';
+    $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($cipher === false || $tag === '') {
+        sendJson(500, ['error' => 'Could not encrypt API key.']);
+    }
+    return base64_encode($iv . $tag . $cipher);
+}
+
+function decryptUserApiKey(string $encoded, array $config): ?string
+{
+    if (!function_exists('openssl_decrypt')) {
+        return null;
+    }
+    $raw = base64_decode($encoded, true);
+    if ($raw === false || strlen($raw) < 29) {
+        return null;
+    }
+    $iv = substr($raw, 0, 12);
+    $tag = substr($raw, 12, 16);
+    $cipher = substr($raw, 28);
+    $key = getApiKeyEncryptionKey($config);
+    $plain = openssl_decrypt($cipher, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    return $plain === false ? null : $plain;
+}
+
+function sanitizeApiKeyRow(array $row): array
+{
+    return [
+        'id' => (string) $row['id'],
+        'label' => (string) $row['label'],
+        'provider' => (string) ($row['provider'] ?? 'nvidia'),
+        'keyHint' => (string) $row['key_hint'],
+        'isActive' => ((int) $row['is_active']) === 1,
+        'priority' => (int) $row['priority'],
+        'lastUsedAt' => $row['last_used_at'] !== null ? (int) $row['last_used_at'] : null,
         'createdAt' => (int) $row['created_at'],
     ];
 }
@@ -364,6 +433,205 @@ if ($method === 'PUT' && $route === '/auth/password') {
     $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
     $upd->execute([$newHash, $auth['user']['id']]);
     sendJson(200, ['ok' => true]);
+}
+
+// -----------------------------------------------------------------------------
+// Per-User NVIDIA / Upstream API Key Vault (Multi-Key Pool)
+// -----------------------------------------------------------------------------
+if ($method === 'GET' && $route === '/auth/api-keys/resolve') {
+    $expectedBridge = trim((string) ($config['bridge_secret'] ?? ''));
+    if ($expectedBridge !== '') {
+        $suppliedBridge = trim((string) ($_SERVER['HTTP_X_BRIDGE_SECRET'] ?? ''));
+        if ($suppliedBridge === '' || !hash_equals($expectedBridge, $suppliedBridge)) {
+            sendJson(401, ['error' => 'Unauthorized bridge request.']);
+        }
+    }
+
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $stmt = $pdo->prepare(
+        'SELECT id, label, provider, key_ciphertext, priority, last_used_at, created_at
+         FROM user_api_keys
+         WHERE user_id = ? AND is_active = 1
+         ORDER BY priority ASC, COALESCE(last_used_at, 0) ASC, created_at ASC
+         LIMIT 25'
+    );
+    $stmt->execute([$auth['user']['id']]);
+    $rows = $stmt->fetchAll();
+
+    $resolved = [];
+    foreach ($rows as $row) {
+        $plain = decryptUserApiKey((string) $row['key_ciphertext'], $config);
+        if ($plain !== null && trim($plain) !== '') {
+            $resolved[] = [
+                'id' => (string) $row['id'],
+                'label' => (string) $row['label'],
+                'provider' => (string) ($row['provider'] ?? 'nvidia'),
+                'apiKey' => trim($plain),
+            ];
+        }
+    }
+
+    if (count($resolved) > 0) {
+        $touch = $pdo->prepare('UPDATE user_api_keys SET last_used_at = ? WHERE id = ? AND user_id = ?');
+        $touch->execute([nowMs(), $resolved[0]['id'], $auth['user']['id']]);
+    }
+
+    sendJson(200, [
+        'userId' => $auth['user']['id'],
+        'keys' => $resolved,
+    ]);
+}
+
+if ($method === 'GET' && $route === '/auth/api-keys') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $stmt = $pdo->prepare(
+        'SELECT id, label, provider, key_hint, is_active, priority, last_used_at, created_at
+         FROM user_api_keys
+         WHERE user_id = ?
+         ORDER BY priority ASC, created_at ASC
+         LIMIT 100'
+    );
+    $stmt->execute([$auth['user']['id']]);
+    $rows = $stmt->fetchAll();
+    sendJson(200, [
+        'keys' => array_map('sanitizeApiKeyRow', $rows),
+    ]);
+}
+
+if ($method === 'POST' && $route === '/auth/api-keys') {
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+    $body = readJsonInput();
+
+    $entries = [];
+    if (isset($body['keys']) && is_array($body['keys'])) {
+        $entries = $body['keys'];
+    } elseif (isset($body['apiKey'])) {
+        $entries = [[
+            'label' => $body['label'] ?? 'NVIDIA Key',
+            'apiKey' => $body['apiKey'],
+            'provider' => $body['provider'] ?? 'nvidia',
+        ]];
+    }
+
+    if (count($entries) === 0 || count($entries) > 50) {
+        sendJson(422, ['error' => 'Provide between 1 and 50 API keys per request.']);
+    }
+
+    $maxPriorityStmt = $pdo->prepare('SELECT COALESCE(MAX(priority), -1) AS max_p FROM user_api_keys WHERE user_id = ?');
+    $maxPriorityStmt->execute([$auth['user']['id']]);
+    $nextPriority = ((int) ($maxPriorityStmt->fetch()['max_p'] ?? -1)) + 1;
+
+    $ins = $pdo->prepare(
+        'INSERT INTO user_api_keys (id, user_id, label, provider, key_ciphertext, key_hint, is_active, priority, last_used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)'
+    );
+
+    $created = [];
+    $now = nowMs();
+    foreach ($entries as $idx => $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        $rawKey = trim((string) ($entry['apiKey'] ?? ''));
+        if (strlen($rawKey) < 8 || strlen($rawKey) > 512 || preg_match('/\s/', $rawKey)) {
+            sendJson(422, ['error' => 'Each API key must be 8–512 characters with no whitespace.']);
+        }
+        $label = trim((string) ($entry['label'] ?? ''));
+        if ($label === '') {
+            $label = 'NVIDIA Key #' . ($nextPriority + 1);
+        }
+        $label = mb_substr($label, 0, 120);
+        $provider = (($entry['provider'] ?? 'nvidia') === 'openai-compatible')
+            ? 'openai-compatible'
+            : 'nvidia';
+
+        $keyId = 'key_' . bin2hex(random_bytes(8));
+        $hint = maskApiKeyHint($rawKey);
+        $ciphertext = encryptUserApiKey($rawKey, $config);
+        $priority = $nextPriority;
+        $nextPriority += 1;
+
+        $ins->execute([
+            $keyId,
+            $auth['user']['id'],
+            $label,
+            $provider,
+            $ciphertext,
+            $hint,
+            1,
+            $priority,
+            $now + $idx,
+        ]);
+
+        $created[] = [
+            'id' => $keyId,
+            'label' => $label,
+            'provider' => $provider,
+            'keyHint' => $hint,
+            'isActive' => true,
+            'priority' => $priority,
+            'lastUsedAt' => null,
+            'createdAt' => $now + $idx,
+        ];
+    }
+
+    sendJson(201, ['keys' => $created]);
+}
+
+if (preg_match('#^/auth/api-keys/(key_[a-f0-9]+)$#', $route, $km)) {
+    $keyId = $km[1];
+    $pdo = getPdo($config);
+    $auth = requireAuthenticatedUser($pdo);
+
+    $existingStmt = $pdo->prepare(
+        'SELECT id, label, provider, key_hint, is_active, priority, last_used_at, created_at
+         FROM user_api_keys
+         WHERE id = ? AND user_id = ?
+         LIMIT 1'
+    );
+    $existingStmt->execute([$keyId, $auth['user']['id']]);
+    $row = $existingStmt->fetch();
+
+    if (!$row) {
+        sendJson(404, ['error' => 'API key not found.']);
+    }
+
+    if ($method === 'DELETE') {
+        $del = $pdo->prepare('DELETE FROM user_api_keys WHERE id = ? AND user_id = ?');
+        $del->execute([$keyId, $auth['user']['id']]);
+        sendJson(200, ['ok' => true]);
+    }
+
+    if ($method === 'PUT') {
+        $body = readJsonInput();
+        $label = isset($body['label']) ? mb_substr(trim((string) $body['label']), 0, 120) : (string) $row['label'];
+        if ($label === '') {
+            $label = (string) $row['label'];
+        }
+        $isActive = array_key_exists('isActive', $body)
+            ? ((bool) $body['isActive'] ? 1 : 0)
+            : (int) $row['is_active'];
+        $priority = isset($body['priority']) ? (int) $body['priority'] : (int) $row['priority'];
+
+        if (!empty($body['makePrimary'])) {
+            $shift = $pdo->prepare('UPDATE user_api_keys SET priority = priority + 1 WHERE user_id = ? AND id <> ?');
+            $shift->execute([$auth['user']['id'], $keyId]);
+            $priority = 0;
+        }
+
+        $upd = $pdo->prepare(
+            'UPDATE user_api_keys SET label = ?, is_active = ?, priority = ? WHERE id = ? AND user_id = ?'
+        );
+        $upd->execute([$label, $isActive, $priority, $keyId, $auth['user']['id']]);
+
+        $row['label'] = $label;
+        $row['is_active'] = $isActive;
+        $row['priority'] = $priority;
+        sendJson(200, ['key' => sanitizeApiKeyRow($row)]);
+    }
 }
 
 if ($method === 'GET' && $route === '/sync/state') {
