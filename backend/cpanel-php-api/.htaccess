@@ -12,9 +12,11 @@ Options -Indexes
     RewriteCond %{HTTP:Authorization} ^(.*)
     RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
 
-    # Route all non-existing files/dirs to index.php
+    # Route everything that is not a real file to index.php.
+    # Do NOT skip existing directories: the uploads/ directory would otherwise
+    # make /uploads and POST /uploads hit Apache's directory handler (403
+    # with Options -Indexes) instead of the API routes.
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
