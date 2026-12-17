@@ -90,50 +90,68 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
   return (
     <div
-      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="prompt-library-title"
     >
-      <div className="nuvra-modal-in flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[94dvh] sm:max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-zinc-300/80 dark:bg-zinc-700/80 sm:hidden"
+        />
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <div>
-            <h2
-              id="prompt-library-title"
-              className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
-            >
-              Template Prompt Siap Pakai
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Pilih contoh perintah siap pakai agar AI langsung paham tugasmu tanpa perlu ngetik dari nol.
-            </p>
+        <div className="shrink-0 border-b border-zinc-200 px-4 py-3 sm:px-6 sm:py-4 dark:border-zinc-800">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <h2
+                id="prompt-library-title"
+                className="text-[15px] sm:text-base font-semibold text-zinc-950 dark:text-zinc-50"
+              >
+                Template Prompt Siap Pakai
+              </h2>
+              <p className="mt-0.5 line-clamp-2 sm:line-clamp-none text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
+                Pilih contoh perintah siap pakai agar AI langsung paham tugasmu tanpa perlu ngetik dari nol.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating((c) => !c);
+                  setFormError('');
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{creating ? 'Back to library' : 'New prompt'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close prompt library"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setCreating((c) => !c);
-                setFormError('');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{creating ? 'Back to library' : 'New prompt'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close prompt library"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCreating((c) => !c);
+              setFormError('');
+            }}
+            className="mt-2.5 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 active:scale-[0.99] sm:hidden"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{creating ? 'Kembali ke daftar template' : 'Buat template prompt baru'}</span>
+          </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {creating ? (
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
@@ -227,15 +245,15 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
           ) : (
             <div className="space-y-4">
               {/* Filter bar */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800/80">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1 sm:overflow-visible dark:bg-zinc-800/80">
                   {(['All', 'Coding', 'Architecture', 'Writing', 'Custom'] as const).map(
                     (cat) => (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setCategory(cat)}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[30px] sm:min-h-0 rounded-md px-2.5 py-1 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                           category === cat
                             ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-900 dark:text-white'
                             : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
@@ -255,7 +273,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Filter templates"
                     aria-label="Filter prompt templates"
-                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="min-h-[36px] sm:min-h-0 w-full rounded-lg border border-zinc-200 bg-zinc-50 py-1.5 pl-8 pr-3 text-[13px] sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               </div>

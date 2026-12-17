@@ -2046,13 +2046,13 @@ export default function App() {
         <main className="relative flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
           {/* Top Workspace Bar */}
           <header
-            className={`z-10 flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 transition-colors duration-200 ${
+            className={`z-10 flex h-12 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-5 transition-colors duration-200 ${
               isEmpty
                 ? 'border-b border-transparent bg-transparent'
                 : 'border-b border-zinc-200/70 bg-[#FAFAFA]/80 backdrop-blur-md dark:border-white/[0.06] dark:bg-[#0E1012]/80'
             }`}
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -2075,7 +2075,7 @@ export default function App() {
 
               {isEmpty ? (
                 <span
-                  className={`font-serif text-[16px] font-medium tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap ${
+                  className={`font-serif text-[15px] sm:text-[16px] font-medium tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap ${
                     sidebarOpen ? 'md:hidden' : 'inline-flex items-center gap-2'
                   }`}
                 >
@@ -2083,7 +2083,7 @@ export default function App() {
                   Nuvra
                 </span>
               ) : (
-                <div className="flex min-w-0 items-center gap-2 text-sm">
+                <div className="flex min-w-0 items-center gap-2 text-[13px] sm:text-sm">
                   <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
                     {activeConversation.title}
                   </span>
@@ -2270,7 +2270,7 @@ export default function App() {
 
           {/* Chat Viewport */}
           {isEmpty ? (
-            <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-8 sm:px-6 sm:py-10">
+            <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-3 pb-6 sm:px-6 sm:py-10">
               <div
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-0 z-0 transition-opacity duration-700 ${
@@ -2289,13 +2289,13 @@ export default function App() {
                     : 'opacity-0'
                 }`}
               />
-              <div className="relative z-10 my-auto w-full max-w-[740px] space-y-5 sm:space-y-7">
+              <div className="relative z-10 my-auto w-full max-w-[740px] space-y-4 sm:space-y-7">
                 <div className="nuvra-fade-up flex flex-col items-center text-center">
-                  <NuvraMark size="md" className="mb-3.5 sm:mb-4" />
-                  <h1 className="font-serif text-[28px] font-medium leading-[1.12] tracking-[-0.025em] text-zinc-950 sm:text-[40px] [text-wrap:balance] dark:text-zinc-50">
+                  <NuvraMark size="md" className="mb-2.5 sm:mb-4" />
+                  <h1 className="font-serif text-[24px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-950 sm:text-[40px] [text-wrap:balance] dark:text-zinc-50">
                     {getGreeting()}
                   </h1>
-                  <p className="mt-2 max-w-lg text-[13px] leading-relaxed text-zinc-500 sm:text-sm dark:text-zinc-400">
+                  <p className="mt-1.5 sm:mt-2 max-w-lg text-xs leading-relaxed text-zinc-500 sm:text-sm dark:text-zinc-400">
                     Tanya apa saja — tulis dokumen, analisis file/foto, cari info terbaru otomatis di web, atau buat flashcard hafalan.
                   </p>
                 </div>
@@ -2376,15 +2376,15 @@ export default function App() {
                         className={`nuvra-fade-up nuvra-stagger-${Math.min(
                           idx + 1,
                           4
-                        )} group flex h-full flex-col justify-start rounded-xl border border-zinc-200/80 bg-white/85 p-3.5 text-left transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:bg-white hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.07)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-white/[0.07] dark:bg-white/[0.025] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.045] dark:hover:shadow-none`}
+                        )} group flex h-full flex-col justify-start rounded-xl border border-zinc-200/80 bg-white/85 p-3 text-left transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:bg-white hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.07)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-white/[0.07] dark:bg-white/[0.025] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.045] dark:hover:shadow-none`}
                       >
-                        <div className="flex w-full items-start justify-between gap-3">
+                        <div className="flex w-full items-start justify-between gap-2.5 sm:gap-3">
                           <div className="flex min-w-0 items-center gap-2">
                             <StarterIcon
                               className="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-colors group-hover:text-emerald-600 dark:text-zinc-500 dark:group-hover:text-emerald-400"
                               aria-hidden="true"
                             />
-                            <span className="text-[13px] font-medium leading-snug text-zinc-900 dark:text-zinc-100">
+                            <span className="text-xs sm:text-[13px] font-medium leading-snug text-zinc-900 dark:text-zinc-100">
                               {item.title}
                             </span>
                           </div>
@@ -2393,7 +2393,7 @@ export default function App() {
                             aria-hidden="true"
                           />
                         </div>
-                        <p className="mt-1.5 pl-5.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        <p className="mt-1 sm:mt-1.5 pl-5.5 text-[11px] sm:text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                           {item.subtitle}
                         </p>
                       </button>
@@ -2408,9 +2408,9 @@ export default function App() {
                 <div
                   ref={threadScrollRef}
                   onScroll={handleThreadScroll}
-                  className="h-full overflow-y-auto overflow-x-hidden overscroll-contain px-3.5 pt-5 pb-6 sm:px-6 sm:pt-7 sm:pb-8"
+                  className="h-full overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-5 sm:px-6 sm:pt-7 sm:pb-8"
                 >
-                  <div className="mx-auto w-full min-w-0 max-w-[740px] space-y-6 sm:space-y-8">
+                  <div className="mx-auto w-full min-w-0 max-w-[740px] space-y-5 sm:space-y-8">
                     {activeConversation.messages.map((msg, msgIdx) => {
                       const isMsgStreaming = streamingMessageId === msg.id;
                       const prevMsg =
@@ -2472,7 +2472,7 @@ export default function App() {
               </div>
 
               {/* Pinned Bottom Composer */}
-              <div className="shrink-0 bg-[#FAFAFA] px-3 pt-1.5 pb-2.5 sm:px-6 sm:pt-2 sm:pb-3.5 dark:bg-[#0E1012]">
+              <div className="shrink-0 bg-[#FAFAFA] px-2.5 pt-1 pb-2 sm:px-6 sm:pt-2 sm:pb-3.5 dark:bg-[#0E1012]">
                 <div className="mx-auto w-full min-w-0 max-w-[740px]">
                   <ChatComposer
                     modelId={activeConversation.modelId}

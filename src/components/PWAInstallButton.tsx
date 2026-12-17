@@ -48,12 +48,16 @@ export const PWAInstallButton: React.FC = () => {
           aria-modal="true"
           aria-labelledby="nuvra-ios-install-title"
           onClick={() => setShowIOSGuide(false)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 backdrop-blur-xs sm:items-center"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-5 text-zinc-900 shadow-xl dark:border-zinc-800 dark:bg-[#16181B] dark:text-zinc-100"
+            className="w-full max-w-sm rounded-t-3xl sm:rounded-2xl border border-zinc-200 bg-white p-5 text-zinc-900 shadow-xl dark:border-zinc-800 dark:bg-[#16181B] dark:text-zinc-100"
           >
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300/80 dark:bg-zinc-700/80 sm:hidden"
+            />
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2
@@ -70,9 +74,9 @@ export const PWAInstallButton: React.FC = () => {
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label="Close install instructions"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                className="inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-700 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5 sm:h-4 sm:w-4" />
               </button>
             </div>
 
@@ -106,7 +110,7 @@ export const PWAInstallButton: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-5 w-full rounded-xl bg-emerald-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700"
+              className="mt-5 flex min-h-[44px] sm:min-h-0 w-full items-center justify-center rounded-xl bg-emerald-600 px-3 py-2.5 sm:py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 active:scale-[0.99]"
             >
               Got it
             </button>

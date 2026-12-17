@@ -387,22 +387,26 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
 
   return (
     <div
-      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="appwrite-modal-title"
     >
-      <div className="nuvra-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-zinc-300/80 dark:bg-zinc-700/80 sm:hidden"
+        />
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <div>
+        <div className="flex shrink-0 items-start justify-between gap-2.5 border-b border-zinc-200 px-4 py-3 sm:px-6 sm:py-4 dark:border-zinc-800">
+          <div className="min-w-0 flex-1">
             <h2
               id="appwrite-modal-title"
-              className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
+              className="text-[15px] sm:text-base font-semibold text-zinc-950 dark:text-zinc-50"
             >
               Koneksi Server AI &amp; Akun
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <p className="mt-0.5 line-clamp-2 sm:line-clamp-none text-[11px] sm:text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
               Untuk pengguna biasa, pengaturan bawaan sudah langsung siap dipakai. Ubah bagian ini hanya jika ingin menghubungkan server pribadi.
             </p>
           </div>
@@ -410,7 +414,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close connection settings"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -420,14 +424,14 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-zinc-200 px-4 pt-1.5 sm:px-6 sm:pt-2 dark:border-zinc-800"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'connection'}
             onClick={() => setActiveTab('connection')}
-            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'connection'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -440,7 +444,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'cpanel'}
             onClick={() => setActiveTab('cpanel')}
-            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'cpanel'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -467,7 +471,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
               }));
               setActiveTab('bundle-zip');
             }}
-            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'bundle-zip'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -481,7 +485,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'function-code'}
             onClick={() => setActiveTab('function-code')}
-            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'function-code'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -492,7 +496,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {activeTab === 'connection' ? (
             <form id="appwrite-config-form" onSubmit={handleSave} className="space-y-5">
               <div>
@@ -1616,15 +1620,15 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800">
           {activeTab === 'connection' ? (
             <>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={handleTest}
                   disabled={isTesting || isSyncingModels}
-                  className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                  className="rounded-xl border border-zinc-300 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
                 >
                   {isTesting ? 'Testing…' : 'Test Connection'}
                 </button>
@@ -1632,23 +1636,23 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   type="button"
                   onClick={handleSyncModels}
                   disabled={isSyncingModels || isTesting}
-                  className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                  className="rounded-xl border border-zinc-300 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
                 >
                   {isSyncingModels ? 'Syncing…' : 'Fetch Models'}
                 </button>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl px-3.5 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                  className="rounded-xl px-3 sm:px-3.5 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   form="appwrite-config-form"
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700"
+                  className="rounded-xl bg-emerald-600 px-3.5 sm:px-4 py-2 text-[11.5px] sm:text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
                 >
                   Save Connection
                 </button>
@@ -1661,23 +1665,23 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   type="button"
                   onClick={handleTestCpanel}
                   disabled={isTestingCpanel}
-                  className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                  className="rounded-xl border border-zinc-300 px-3 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
                 >
                   {isTestingCpanel ? 'Testing…' : 'Test Server'}
                 </button>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl px-3.5 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                  className="rounded-xl px-3 sm:px-3.5 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   form="cpanel-config-form"
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+                  className="rounded-xl bg-emerald-600 px-3.5 sm:px-4 py-2 text-[11.5px] sm:text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
                 >
                   Save Account Server
                 </button>
@@ -1691,7 +1695,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   syncBundleIdsToConnection(bundleOpts);
                   setActiveTab('connection');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Apply IDs to Connection</span>
@@ -1700,7 +1704,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 type="button"
                 onClick={handleDownloadZip}
                 disabled={isBuildingZip}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 sm:px-4 py-2 text-[11.5px] sm:text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{isBuildingZip ? 'Building ZIP…' : 'Download Deploy ZIP'}</span>

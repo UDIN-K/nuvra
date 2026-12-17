@@ -130,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onSelectConversation(conv.id);
             onCloseMobile();
           }}
-          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 pr-20 text-left text-[13px] leading-snug transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 md:pr-2.5 md:group-hover:pr-20 md:group-focus-within:pr-20 ${
+          className={`flex min-h-[38px] md:min-h-0 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 pr-24 text-left text-[12.5px] md:text-[13px] leading-snug transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 md:pr-2.5 md:group-hover:pr-20 md:group-focus-within:pr-20 ${
             isActive
               ? 'bg-white font-medium text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-inset ring-zinc-200/80 dark:bg-white/[0.08] dark:text-white dark:shadow-none dark:ring-white/[0.07]'
               : 'text-zinc-700 hover:bg-zinc-200/55 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white'
@@ -143,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <div
-          className={`absolute right-1 flex items-center gap-0.5 rounded-r-lg pl-3 opacity-85 transition-opacity duration-150 focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 ${
+          className={`absolute right-1 flex items-center gap-0.5 rounded-r-lg pl-3 opacity-90 transition-opacity duration-150 focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 ${
             isActive
               ? 'bg-gradient-to-l from-white via-white/95 to-transparent dark:from-[#212327] dark:via-[#212327]/95'
               : 'bg-gradient-to-l from-[#E8E9EC] via-[#E8E9EC]/95 to-transparent dark:from-[#1B1D21] dark:via-[#1B1D21]/95'
@@ -157,9 +157,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`${conv.pinned ? 'Unpin' : 'Pin'} '${conv.title}'`}
             title={conv.pinned ? 'Unpin' : 'Pin'}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+            className="inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
-            <Pin className="h-3 w-3" />
+            <Pin className="h-3.5 w-3.5 md:h-3 md:w-3" />
           </button>
           <button
             type="button"
@@ -170,9 +170,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`Rename '${conv.title}'`}
             title="Rename"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+            className="inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
-            <Pencil className="h-3 w-3" />
+            <Pencil className="h-3.5 w-3.5 md:h-3 md:w-3" />
           </button>
           <button
             type="button"
@@ -182,9 +182,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`Delete '${conv.title}'`}
             title="Delete"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-red-100/80 hover:text-red-600 dark:text-zinc-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+            className="inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-lg md:rounded-md text-zinc-500 transition-colors hover:bg-red-100/80 hover:text-red-600 dark:text-zinc-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
           >
-            <Trash2 className="h-3 w-3" />
+            <Trash2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
           </button>
         </div>
       </li>
@@ -192,12 +192,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const sidebarBody = (
-    <div className="flex h-full w-[264px] flex-col border-r border-zinc-200/80 bg-[#F2F3F5] text-zinc-900 dark:border-white/[0.07] dark:bg-[#141619] dark:text-zinc-100">
-      {/* Brand + Collapse (aligned to exact h-14 header height) */}
-      <div className="flex h-14 shrink-0 items-center justify-between px-3.5">
+    <div className="flex h-full w-[min(86vw,296px)] md:w-[264px] flex-col border-r border-zinc-200/80 bg-[#F2F3F5] text-zinc-900 dark:border-white/[0.07] dark:bg-[#141619] dark:text-zinc-100">
+      {/* Brand + Collapse (aligned to exact header height) */}
+      <div className="flex h-12 md:h-14 shrink-0 items-center justify-between px-3.5">
         <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
           <NuvraMark size="sm" />
-          <span className="font-serif text-[17px] font-medium tracking-tight text-zinc-950 dark:text-zinc-50">
+          <span className="font-serif text-[16px] md:text-[17px] font-medium tracking-tight text-zinc-950 dark:text-zinc-50">
             Nuvra
           </span>
         </div>
@@ -205,7 +205,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           onClick={isMobileOpen ? onCloseMobile : onToggleCollapse}
           aria-label={isMobileOpen ? 'Close navigation menu' : 'Collapse sidebar'}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          className="inline-flex h-9 w-9 md:h-8 md:w-8 items-center justify-center rounded-xl md:rounded-lg bg-zinc-200/60 md:bg-transparent text-zinc-600 transition-[background-color,color,transform] hover:bg-zinc-200/80 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-white/[0.06] dark:md:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           {isMobileOpen ? (
             <X className="h-4 w-4" />
@@ -216,14 +216,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Primary Actions + Search */}
-      <div className="space-y-2.5 px-3 pb-3">
+      <div className="space-y-2 px-3 pb-2.5 md:space-y-2.5 md:pb-3">
         <button
           type="button"
           onClick={() => {
             onNewChat();
             onCloseMobile();
           }}
-          className="flex h-9 w-full items-center gap-2.5 rounded-xl border border-zinc-200/90 bg-white px-3 text-[13px] font-medium text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,transform] duration-150 hover:border-zinc-300 hover:bg-zinc-50/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-100 dark:shadow-none dark:hover:border-white/[0.14] dark:hover:bg-white/[0.08] whitespace-nowrap"
+          className="flex h-10 md:h-9 w-full items-center gap-2.5 rounded-xl border border-zinc-200/90 bg-white px-3 text-[12.5px] md:text-[13px] font-medium text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,transform] duration-150 hover:border-zinc-300 hover:bg-zinc-50/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-100 dark:shadow-none dark:hover:border-white/[0.14] dark:hover:bg-white/[0.08] whitespace-nowrap"
         >
           <MessageSquarePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>New chat</span>
@@ -237,7 +237,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onCloseMobile();
             }}
             title="Pilih contoh perintah siap pakai untuk menulis, belajar, atau coding"
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
+            className="flex min-h-[38px] md:min-h-0 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12.5px] md:text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
           >
             <BookOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
             <span>Template Prompt</span>
@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onCloseMobile();
             }}
             title="Tambah keahlian khusus (Skills) agar AI lebih ahli di bidang tertentu"
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
+            className="flex min-h-[38px] md:min-h-0 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] md:text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
           >
             <span className="flex items-center gap-2.5">
               <Blocks className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
@@ -270,7 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search chats"
             aria-label="Search chats"
-            className="h-8 w-full rounded-lg border border-zinc-200/75 bg-white/65 pl-8 pr-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 transition-[background-color,border-color,box-shadow] focus:border-zinc-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/15 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-white/[0.14] dark:focus:bg-white/[0.05]"
+            className="h-9 md:h-8 w-full rounded-lg border border-zinc-200/75 bg-white/65 pl-8 pr-2.5 text-[13px] md:text-xs text-zinc-900 placeholder:text-zinc-400 transition-[background-color,border-color,box-shadow] focus:border-zinc-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/15 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-white/[0.14] dark:focus:bg-white/[0.05]"
           />
         </div>
       </div>
@@ -310,12 +310,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Bottom Utilities */}
-      <div className="border-t border-zinc-200/80 px-2.5 py-2.5 space-y-1 dark:border-white/[0.07]">
+      <div className="border-t border-zinc-200/80 px-2.5 py-2 space-y-1 dark:border-white/[0.07]">
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white"
+          className="flex min-h-[36px] md:min-h-0 w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white"
         >
           <span className="flex items-center gap-2 whitespace-nowrap">
             {theme === 'dark' ? (
@@ -349,7 +349,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onExportBackup}
             aria-label="Export workspace backup as JSON"
             title="Export workspace JSON"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
+            className="inline-flex min-h-[36px] md:min-h-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
           >
             <Download className="h-3 w-3 shrink-0" />
             <span>Export JSON</span>
@@ -363,7 +363,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => backupInputRef.current?.click()}
             aria-label="Import workspace backup JSON"
             title="Import & merge workspace JSON"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
+            className="inline-flex min-h-[36px] md:min-h-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
           >
             <Upload className="h-3 w-3 shrink-0" />
             <span>Import JSON</span>

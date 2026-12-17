@@ -376,11 +376,11 @@ export const FlashcardDeckPreview: React.FC<FlashcardDeckPreviewProps> = ({
                   setIsFlipped((f) => !f);
                 }
               }}
-              className={`group relative flex w-full cursor-pointer flex-col justify-between rounded-2xl border p-5 sm:p-6 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+              className={`group relative flex w-full cursor-pointer flex-col justify-between rounded-2xl border p-4 sm:p-6 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                 isFlipped
                   ? 'border-emerald-500/40 bg-emerald-50/35 shadow-sm dark:border-emerald-500/35 dark:bg-emerald-950/20'
                   : 'border-zinc-200/90 bg-white shadow-xs hover:border-zinc-300 dark:border-white/[0.09] dark:bg-[#171A1F] dark:hover:border-white/[0.16]'
-              } ${isInline ? 'min-h-[215px]' : 'min-h-[290px]'}`}
+              } ${isInline ? 'min-h-[180px] sm:min-h-[215px]' : 'min-h-[240px] sm:min-h-[290px]'}`}
             >
               {/* Card Top Meta */}
               <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -437,8 +437,8 @@ export const FlashcardDeckPreview: React.FC<FlashcardDeckPreviewProps> = ({
                 <div
                   className={`mx-auto max-w-xl [overflow-wrap:anywhere] [&>div]:space-y-2 ${
                     isFlipped
-                      ? 'text-sm sm:text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-100'
-                      : 'text-base sm:text-lg font-medium leading-snug text-zinc-950 dark:text-zinc-50'
+                      ? 'text-[13px] sm:text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-100'
+                      : 'text-[15px] sm:text-lg font-medium leading-snug text-zinc-950 dark:text-zinc-50'
                   }`}
                 >
                   {renderMarkdown(isFlipped ? currentCard.back : currentCard.front)}
@@ -490,25 +490,25 @@ export const FlashcardDeckPreview: React.FC<FlashcardDeckPreviewProps> = ({
             </div>
 
             {/* Study Action Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
               <button
                 type="button"
                 disabled={safeIndex <= 0}
                 onClick={() => goToIndex(safeIndex - 1)}
                 aria-label="Kartu sebelumnya"
                 title="Kartu sebelumnya (Panah Kiri)"
-                className="inline-flex h-9 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition-[background-color,transform] duration-150 hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap"
+                className="inline-flex h-8 sm:h-9 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-[background-color,transform] duration-150 hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Sebelumnya</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => handleMark('learning')}
                   title="Tandai masih dipelajari (Shortcut: tombol 1)"
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] whitespace-nowrap ${
+                  className={`inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-xl border px-2.5 sm:px-3 text-[11.5px] sm:text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] whitespace-nowrap ${
                     currentStatus === 'learning'
                       ? 'border-amber-500 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-500 dark:text-zinc-950'
                       : 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/80 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-950/55'
@@ -522,7 +522,7 @@ export const FlashcardDeckPreview: React.FC<FlashcardDeckPreviewProps> = ({
                   type="button"
                   onClick={() => handleMark('mastered')}
                   title="Tandai sudah hafal (Shortcut: tombol 2)"
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] whitespace-nowrap ${
+                  className={`inline-flex h-8 sm:h-9 items-center gap-1 sm:gap-1.5 rounded-xl border px-2.5 sm:px-3 text-[11.5px] sm:text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] whitespace-nowrap ${
                     currentStatus === 'mastered'
                       ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-zinc-950'
                       : 'border-emerald-200 bg-emerald-50/75 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60'
@@ -539,7 +539,7 @@ export const FlashcardDeckPreview: React.FC<FlashcardDeckPreviewProps> = ({
                 onClick={() => goToIndex(safeIndex + 1)}
                 aria-label="Kartu berikutnya"
                 title="Kartu berikutnya (Panah Kanan)"
-                className="inline-flex h-9 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition-[background-color,transform] duration-150 hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap"
+                className="inline-flex h-8 sm:h-9 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium text-zinc-700 transition-[background-color,transform] duration-150 hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap"
               >
                 <span className="hidden sm:inline">Lanjut</span>
                 <ChevronRight className="h-3.5 w-3.5" />

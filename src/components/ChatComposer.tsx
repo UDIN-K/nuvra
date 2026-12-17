@@ -924,7 +924,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={() => setOpenMenu('none')}
               aria-label="Tutup pengaturan lanjutan"
-              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 shrink-0"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -1111,15 +1111,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI mode"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(20rem,50dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,56dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5">
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Mode Asisten AI
+          <div className="flex items-start justify-between gap-2 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Mode Asisten AI
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Pilih cara AI mengerjakan tugasmu (umum, cek ulang otomatis, coding, arsitektur, atau riset).
+              </div>
             </div>
-            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              Pilih cara AI mengerjakan tugasmu (umum, cek ulang otomatis, coding, arsitektur, atau riset).
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup menu mode AI"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           <div className="space-y-0.5">
             {AI_MODES.map((mode) => {
@@ -1134,7 +1144,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeAiMode(mode.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
+                  className={`flex min-h-[44px] sm:min-h-0 w-full items-start justify-between gap-2.5 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
                     active
                       ? visual.popoverActiveClass
                       : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
@@ -1178,15 +1188,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ? 'Choose reasoning effort level'
               : 'Choose output depth level'
           }
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,52dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(23rem,58dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5">
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              {modelCapabilities.supportsReasoning ? 'Kedalaman Berpikir (Effort)' : 'Kedalaman Jawaban'}
+          <div className="flex items-start justify-between gap-2 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {modelCapabilities.supportsReasoning ? 'Kedalaman Berpikir (Effort)' : 'Kedalaman Jawaban'}
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Low untuk jawaban cepat &amp; singkat; High/Max untuk analisis mendalam dan tugas besar.
+              </div>
             </div>
-            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              Low untuk jawaban cepat &amp; singkat; High/Max untuk analisis mendalam dan tugas besar.
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup menu effort"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           <div className="space-y-1">
             {EFFORT_LEVELS.map((lvl) => {
@@ -1201,7 +1221,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeEffortLevel(lvl.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color,border-color] duration-150 active:scale-[0.99] ${
+                  className={`flex min-h-[44px] sm:min-h-0 w-full items-start justify-between gap-2.5 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-[background-color,transform,color,border-color] duration-150 active:scale-[0.99] ${
                     isMaxOption
                       ? active
                         ? 'nuvra-sheen-max bg-gradient-to-r from-amber-50 via-orange-50/70 to-emerald-50/70 text-amber-950 ring-1 ring-inset ring-amber-400/60 dark:from-amber-950/65 dark:via-orange-950/40 dark:to-emerald-950/45 dark:text-amber-100 dark:ring-amber-400/45'
@@ -1281,15 +1301,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose response style"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,54dvh)] sm:w-76 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5">
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Gaya Bahasa Jawaban
+          <div className="flex items-start justify-between gap-2 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Gaya Bahasa Jawaban
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Ubah nada bicara AI — santai, ringkas, mendetail, formal, atau selalu Bahasa Indonesia.
+              </div>
             </div>
-            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              Ubah nada bicara AI — santai, ringkas, mendetail, formal, atau selalu Bahasa Indonesia.
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup menu gaya bahasa"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           <div className="space-y-0.5">
             {RESPONSE_STYLES.map((style) => {
@@ -1302,7 +1332,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeStyle(style.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
+                  className={`flex min-h-[44px] sm:min-h-0 w-full items-start justify-between gap-2 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
                     active
                       ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
                       : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
@@ -1329,50 +1359,64 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Toggle active Hermes skills"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 flex max-h-[min(26rem,62dvh)] flex-col sm:w-84 rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="flex items-start justify-between gap-2 px-2.5 py-1.5">
-            <div>
+          <div className="flex shrink-0 items-start justify-between gap-2 px-2 py-1.5">
+            <div className="min-w-0">
               <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                Keahlian Terpasang (Skills)
+                Keahlian Terpasang ({installedSkills.length})
               </span>
               <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
-                Aktifkan keahlian khusus untuk memberi instruksi tambahan ke AI di chat ini.
+                Ketuk skill untuk mengaktifkan atau menonaktifkan instruksi khusus di chat ini.
               </span>
             </div>
-            {activeSkills.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup menu skills"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {activeSkills.length > 0 && (
+            <div className="mx-1 mb-1.5 flex shrink-0 items-center justify-between gap-2 rounded-xl bg-emerald-50/75 px-2.5 py-1.5 dark:bg-emerald-950/35">
+              <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                {activeSkills.length} skill aktif di chat ini
+              </span>
               <button
                 type="button"
                 onClick={onClearActiveSkills}
-                className="shrink-0 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                className="inline-flex min-h-[30px] items-center rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-medium text-zinc-700 ring-1 ring-inset ring-zinc-200/80 transition-colors hover:bg-white hover:text-zinc-950 active:scale-95 dark:bg-zinc-900/80 dark:text-zinc-200 dark:ring-white/10 dark:hover:bg-zinc-900"
               >
                 Matikan semua
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {installedSkills.length === 0 ? (
-            <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
-              No skills installed yet. Browse the Skill Library to add workflows.
+            <div className="px-3 py-5 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              Belum ada skill terpasang. Buka Skill Library untuk memilih dan memasang keahlian.
             </div>
           ) : (
             <>
-              {installedSkills.length > 6 && (
-                <div className="p-1 pb-2">
+              {installedSkills.length > 5 && (
+                <div className="shrink-0 p-1 pb-2">
                   <input
                     type="search"
                     value={skillSearch}
                     onChange={(e) => setSkillSearch(e.target.value)}
-                    placeholder="Filter installed skills..."
+                    placeholder="Cari skill terpasang..."
                     aria-label="Filter installed skills"
-                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="min-h-[36px] sm:min-h-0 w-full rounded-xl sm:rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 sm:px-2.5 text-[13px] sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               )}
-              <div className="max-h-60 space-y-0.5 overflow-y-auto">
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
                 {filteredInstalledSkills.length === 0 ? (
-                  <div className="px-2.5 py-3 text-center text-xs text-zinc-500 dark:text-zinc-400">
-                    No matching installed skills.
+                  <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                    Tidak ada skill terpasang yang cocok.
                   </div>
                 ) : (
                   filteredInstalledSkills.map((skill) => {
@@ -1382,21 +1426,28 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         key={skill.id}
                         type="button"
                         onClick={() => onToggleActiveSkill(skill.id)}
-                        className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        className={`flex min-h-[46px] sm:min-h-0 w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-[background-color,color,transform] duration-150 active:scale-[0.985] ${
                           active
-                            ? 'bg-emerald-50/70 text-zinc-950 dark:bg-emerald-950/30 dark:text-white'
+                            ? 'bg-emerald-50/85 text-zinc-950 ring-1 ring-inset ring-emerald-500/25 dark:bg-emerald-950/35 dark:text-white dark:ring-emerald-400/25'
                             : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
                         }`}
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="truncate text-xs font-semibold">{skill.name}</div>
                           <div className="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
                             {skill.source} · {skill.category}
                           </div>
                         </div>
-                        {active && (
-                          <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        )}
+                        <span
+                          aria-hidden="true"
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors ${
+                            active
+                              ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-zinc-950'
+                              : 'border border-zinc-300/90 bg-white/80 dark:border-zinc-700 dark:bg-zinc-900/60'
+                          }`}
+                        >
+                          {active && <Check className="h-3 w-3" />}
+                        </span>
                       </button>
                     );
                   })
@@ -1405,16 +1456,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </>
           )}
 
-          <div className="mt-1.5 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
+          <div className="mt-1.5 shrink-0 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => {
                 setOpenMenu('none');
                 onOpenSkillLibrary();
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-zinc-100 dark:text-emerald-400 dark:hover:bg-zinc-800"
+              className="flex min-h-[42px] sm:min-h-0 w-full items-center justify-between rounded-xl bg-emerald-50/65 px-3 py-2.5 sm:px-2.5 sm:py-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.99] dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/55"
             >
-              <span>Browse Skill Library</span>
+              <span>Jelajahi &amp; Kelola Skill Library</span>
               <span aria-hidden="true">&rarr;</span>
             </button>
           </div>
@@ -1426,19 +1477,29 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Template Prompt Siap Pakai"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(24rem,56dvh)] overflow-y-auto sm:w-84 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 flex max-h-[min(26rem,62dvh)] flex-col sm:w-84 rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5">
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Template Prompt Siap Pakai
+          <div className="flex shrink-0 items-start justify-between gap-2 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Template Prompt Siap Pakai
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Klik template untuk langsung mengisi kotak pesan, atau gabungkan dengan teks yang sedang Anda ketik.
+              </div>
             </div>
-            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-              Klik template untuk langsung mengisi kotak pesan, atau gabungkan dengan teks yang sedang Anda ketik.
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup template prompt"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {text.trim().length > 0 && (
-            <div className="mb-1.5 px-1">
+            <div className="mb-1.5 shrink-0 px-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1453,7 +1514,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     textareaRef.current?.setSelectionRange(len, len);
                   });
                 }}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-50/75 px-2.5 py-2 text-left transition-[background-color,transform] duration-150 hover:bg-emerald-100/70 active:scale-[0.99] dark:border-emerald-400/25 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55"
+                className="flex min-h-[46px] sm:min-h-0 w-full items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-50/75 px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-[background-color,transform] duration-150 hover:bg-emerald-100/70 active:scale-[0.99] dark:border-emerald-400/25 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55"
               >
                 <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                   <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1471,19 +1532,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           )}
 
           {allPrompts.length > 5 && (
-            <div className="p-1 pb-2">
+            <div className="shrink-0 p-1 pb-2">
               <input
                 type="search"
                 value={promptSearch}
                 onChange={(e) => setPromptSearch(e.target.value)}
                 placeholder="Cari template prompt..."
                 aria-label="Cari template prompt"
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="min-h-[36px] sm:min-h-0 w-full rounded-xl sm:rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 sm:px-2.5 text-[13px] sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
             </div>
           )}
 
-          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             {filteredPrompts.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 Tidak ada template yang cocok.
@@ -1496,7 +1557,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     key={tpl.id}
                     type="button"
                     onClick={() => applyPromptTemplate(tpl)}
-                    className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-zinc-700 transition-[background-color,transform,color] duration-150 hover:bg-zinc-50 hover:text-zinc-950 active:scale-[0.99] dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-white"
+                    className="flex min-h-[46px] sm:min-h-0 w-full items-start justify-between gap-2 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left text-zinc-700 transition-[background-color,transform,color] duration-150 hover:bg-zinc-50 hover:text-zinc-950 active:scale-[0.99] dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-white"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -1516,14 +1577,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
 
           {onOpenPromptLibrary && (
-            <div className="mt-1.5 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
+            <div className="mt-1.5 shrink-0 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenu('none');
                   onOpenPromptLibrary();
                 }}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-zinc-100 dark:text-emerald-400 dark:hover:bg-zinc-800"
+                className="flex min-h-[42px] sm:min-h-0 w-full items-center justify-between rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-zinc-100 dark:text-emerald-400 dark:hover:bg-zinc-800"
               >
                 <span>Buka &amp; Kelola Prompt Library</span>
                 <span aria-hidden="true">&rarr;</span>
@@ -1538,20 +1599,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Pilih model AI"
-          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(26rem,62dvh)] flex-col sm:w-84 rounded-2xl border border-zinc-200/90 bg-white/98 p-2.5 sm:p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2 py-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-            Pilih otak AI — ikon otak untuk penalaran mendalam, ikon mata untuk membaca gambar.
+          <div className="flex shrink-0 items-start justify-between gap-2 px-2 py-1">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Pilih Model AI
+              </div>
+              <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Ikon otak untuk penalaran mendalam, ikon mata untuk membaca gambar.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              aria-label="Tutup daftar model"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           {models.length > 6 && (
-            <div className="p-1 pb-1.5">
+            <div className="shrink-0 p-1 pb-1.5">
               <input
                 type="search"
                 value={modelSearch}
                 onChange={(e) => setModelSearch(e.target.value)}
                 placeholder="Filter models, vision, reasoning..."
                 aria-label="Filter models"
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="min-h-[36px] sm:min-h-0 w-full rounded-xl sm:rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 sm:px-2.5 text-[13px] sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
             </div>
           )}
@@ -1560,7 +1636,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             <div
               role="tablist"
               aria-label="Filter models by capability"
-              className="mb-1.5 flex items-center gap-1 px-1"
+              className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto no-scrollbar px-1"
             >
               {(
                 [
@@ -1577,7 +1653,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setModelFilter(tab.id)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[34px] sm:min-h-0 rounded-lg sm:rounded-md px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-medium transition-colors whitespace-nowrap ${
                       selected
                         ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                         : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -1606,7 +1682,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                       onChangeModel(m.id);
                       setOpenMenu('none');
                     }}
-                    className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                    className={`flex min-h-[48px] sm:min-h-0 w-full items-start justify-between gap-2 rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-left transition-colors ${
                       active
                         ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
                         : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
@@ -1651,12 +1727,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
 
           {onRefreshModels && (
-            <div className="mt-1.5 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
+            <div className="mt-1.5 shrink-0 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={onRefreshModels}
                 disabled={isRefreshingModels}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="flex min-h-[42px] sm:min-h-0 w-full items-center justify-between rounded-xl px-3 py-2.5 sm:px-2.5 sm:py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 <span>Refresh available models</span>
                 <RefreshCw
@@ -1727,12 +1803,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => onToggleActiveSkill(skill.id)}
                 aria-label={`Deactivate skill ${skill.name}`}
-                title={`Active Hermes skill: ${skill.name} (click to remove)`}
-                className="nuvra-chip-in inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100/70 active:scale-[0.97] dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60 whitespace-nowrap"
+                title={`Skill aktif: ${skill.name} (ketuk untuk matikan)`}
+                className="nuvra-chip-in inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50/75 pl-2.5 pr-1.5 py-1 text-[11px] sm:text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100/75 active:scale-[0.97] dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60 whitespace-nowrap"
               >
                 <Blocks className="h-3 w-3 shrink-0" />
-                <span>{skill.name}</span>
-                <X className="h-3 w-3 opacity-70 shrink-0" />
+                <span className="max-w-[160px] truncate">{skill.name}</span>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-5 w-5 sm:h-4 sm:w-4 shrink-0 items-center justify-center rounded-md bg-emerald-600/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200"
+                >
+                  <X className="h-3 w-3" />
+                </span>
               </button>
             ))}
           </div>
@@ -1743,7 +1824,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {attachments.map((file) => (
               <div
                 key={file.id}
-                className="nuvra-chip-in flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                className="nuvra-chip-in flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 pl-2.5 pr-1.5 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
               >
                 {file.kind === 'image' && file.dataUrl ? (
                   <img
@@ -1783,12 +1864,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         ? 'Extract text from image (OCR)'
                         : 'Convert image to extracted text (OCR) for this model'
                     }
-                    className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-zinc-200/70 hover:text-emerald-700 disabled:opacity-50 dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                    className="inline-flex h-8 w-8 sm:h-6 sm:w-6 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-emerald-700 active:scale-95 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-emerald-400 shrink-0"
                   >
                     {ocrBusyId === file.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-emerald-600 dark:text-emerald-400" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <ScanText className="h-3 w-3" />
+                      <ScanText className="h-3.5 w-3.5" />
                     )}
                   </button>
                 )}
@@ -1799,9 +1880,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     setAttachments((prev) => prev.filter((a) => a.id !== file.id))
                   }
                   aria-label={`Remove ${file.name}`}
-                  className="ml-0.5 rounded p-0.5 text-zinc-400 hover:text-zinc-700 disabled:opacity-50 dark:hover:text-zinc-200"
+                  className="inline-flex h-8 w-8 sm:h-6 sm:w-6 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 active:scale-95 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ))}
@@ -1881,9 +1962,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={onDismissModelNotice}
                 aria-label="Dismiss model adjustment notice"
-                className="rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0"
+                className="inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 shrink-0"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -1894,14 +1975,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             role="alert"
             className="mb-2 flex items-start justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
           >
-            <span>{fileError}</span>
+            <span className="pt-0.5">{fileError}</span>
             <button
               type="button"
               onClick={() => setFileError(null)}
               aria-label="Dismiss attachment error"
-              className="rounded p-0.5 hover:bg-red-100 dark:hover:bg-red-900/40 shrink-0"
+              className="inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 shrink-0"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
@@ -1915,8 +1996,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onPaste={handlePaste}
           placeholder={centered ? 'How can I help you today?' : 'Ask a follow-up…'}
           aria-label="Message prompt"
-          className={`max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
-            centered ? 'min-h-[68px]' : 'min-h-[34px]'
+          className={`max-h-[200px] sm:max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
+            centered ? 'min-h-[56px] sm:min-h-[68px]' : 'min-h-[32px] sm:min-h-[34px]'
           }`}
         />
 
@@ -1945,7 +2026,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         <div className="mt-2 space-y-1.5 border-t border-zinc-100/90 pt-2 dark:border-white/[0.06]">
           {/* Row 1: AI Configuration Controls (single horizontal strip so composer height never jumps) */}
-          <div className="flex flex-nowrap items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar">
+          <div className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() =>
@@ -1954,7 +2035,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label={`AI mode: ${activeAiMode.name}`}
               aria-expanded={openMenu === 'mode'}
               title={`Mode AI (${activeAiMode.name}) — Pilih cara kerja AI: standar, coding, riset, atau cek ulang otomatis`}
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 aiMode !== 'standard'
                   ? activeModeVisual.buttonActiveClass
                   : openMenu === 'mode'
@@ -2006,7 +2087,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   ? `Kedalaman Berpikir (${activeEffort.name}) — Low untuk cepat, High/Max untuk jawaban teliti & panjang`
                   : `Kedalaman Jawaban (${activeEffort.name}) — Atur seberapa ringkas atau detail jawaban AI`
               }
-              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap shrink-0 ${
                 isMaxEffort
                   ? 'nuvra-sheen-max bg-gradient-to-r from-amber-100/90 via-amber-50 to-emerald-50/80 font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/55 hover:from-amber-100 hover:to-emerald-50 focus-visible:ring-amber-500 dark:from-amber-500/18 dark:via-amber-400/12 dark:to-emerald-500/14 dark:text-amber-200 dark:ring-amber-400/35'
                   : isHighEffort
@@ -2053,7 +2134,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label={`Response style: ${activeStyle.name}`}
               aria-expanded={openMenu === 'style'}
               title={`Gaya Bahasa (${activeStyle.name}) — Ubah nada bicara AI (ringkas, detail, formal, atau Bahasa Indonesia)`}
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 styleId !== 'normal' || openMenu === 'style'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
                   : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -2083,7 +2164,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'Thinking enabled (click to disable)'
                     : 'Thinking disabled (click to enable)'
                 }
-                className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                   modelCapabilities.reasoningMode === 'always'
                     ? 'cursor-default bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
                     : extendedThinking
@@ -2122,7 +2203,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label="Select active skills"
               aria-expanded={openMenu === 'skills'}
               title="Keahlian Tambahan (Skills) — Aktifkan keahlian khusus untuk membantu tugas di chat ini"
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 activeSkills.length > 0 || openMenu === 'skills'
                   ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
                   : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -2157,9 +2238,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
               >
                 {isReadingFiles ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+                  <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Paperclip className="h-4 w-4" />
+                  <Paperclip className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 )}
               </button>
 
@@ -2172,7 +2253,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   title={`Attach image up to ${MAX_UPLOAD_LABEL}${cpanelUploadEnabled ? ' (saved to cPanel)' : ''} — or paste with Ctrl+V`}
                   className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-950/50 dark:hover:text-sky-300 shrink-0"
                 >
-                  <ImagePlus className="h-4 w-4" />
+                  <ImagePlus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </button>
               )}
 
@@ -2191,9 +2272,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   }`}
                 >
                   {isListening ? (
-                    <MicOff className="h-4 w-4" />
+                    <MicOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   ) : (
-                    <Mic className="h-4 w-4" />
+                    <Mic className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   )}
                 </button>
               )}
@@ -2239,7 +2320,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                       }}
                       aria-label={modeAria}
                       title={modeTitle}
-                      className={`inline-flex h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${modeClass}`}
+                      className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${modeClass}`}
                     >
                       <span
                         key={webSwitchTick}
@@ -2272,7 +2353,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 aria-label="Pilih template prompt"
                 aria-expanded={openMenu === 'prompts'}
                 title="Template Prompt — Pilih contoh perintah siap pakai atau rapikan draf Anda"
-                className={`inline-flex h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 whitespace-nowrap shrink-0 ${
                   openMenu === 'prompts'
                     ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
                     : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100'
@@ -2296,7 +2377,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                 }`}
               >
-                <SlidersHorizontal className="h-4 w-4" />
+                <SlidersHorizontal className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
             </div>
 
@@ -2308,7 +2389,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 }
                 aria-label="Select AI model"
                 aria-expanded={openMenu === 'model'}
-                className="inline-flex h-7 sm:h-8 min-w-0 max-w-[124px] sm:max-w-[225px] items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
+                className="inline-flex h-7 sm:h-8 min-w-0 max-w-[128px] sm:max-w-[225px] items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
               >
                 {modelCapabilities.supportsReasoning && (
                   <Brain

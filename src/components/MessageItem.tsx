@@ -261,7 +261,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
                 aria-label="Edit message"
-                className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-zinc-900 focus:outline-none dark:text-zinc-100"
+                className="w-full resize-y bg-transparent text-[13.5px] sm:text-[15px] leading-relaxed text-zinc-900 focus:outline-none dark:text-zinc-100"
               />
               <div className="mt-2 flex justify-end gap-2">
                 <button
@@ -290,7 +290,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </div>
           ) : (
             <div className="space-y-1">
-              <div className="rounded-[20px] rounded-br-[6px] bg-[#EFEFF2] px-4 py-2.5 text-[15px] leading-[1.6] text-zinc-900 dark:bg-[#1E2127] dark:text-zinc-100">
+              <div className="rounded-[18px] sm:rounded-[20px] rounded-br-[6px] bg-[#EFEFF2] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[13.5px] sm:text-[15px] leading-[1.55] sm:leading-[1.6] text-zinc-900 dark:bg-[#1E2127] dark:text-zinc-100">
                 {message.attachments && message.attachments.length > 0 && (
                   <div className="mb-2.5 flex flex-wrap gap-2">
                     {message.attachments.map((att) =>

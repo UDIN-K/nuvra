@@ -239,7 +239,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             onClick={handleCopy}
             aria-label="Copy artifact code"
             title={copied ? 'Tersalin!' : 'Salin isi kode / teks'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-xl sm:rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             {copied ? (
               <Check className="nuvra-pop-in h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -282,7 +282,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             onClick={handleDownload}
             aria-label="Download raw artifact file"
             title="Unduh file asli"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-xl sm:rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <Download className="h-4 w-4" />
           </button>
@@ -306,9 +306,9 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             onClick={onClose}
             aria-label="Close artifact panel"
             title="Tutup panel pratinjau (Esc)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4.5 w-4.5 sm:h-4 sm:w-4" />
           </button>
         </div>
       </div>

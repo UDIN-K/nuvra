@@ -470,32 +470,36 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   return (
     <div
-      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-modal-title"
     >
-      <div className="nuvra-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-zinc-300/80 dark:bg-zinc-700/80 sm:hidden"
+        />
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <div className="flex min-w-0 items-center gap-3.5">
+        <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-zinc-200 px-4 py-3 sm:px-6 sm:py-4 dark:border-zinc-800">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
             <UserAvatar
               name={displayName || session.user.name}
               avatarColor={avatarColor}
               avatarUrl={avatarUrlDraft}
-              sizeClassName="h-11 w-11"
-              textClassName="text-sm"
+              sizeClassName="h-9 w-9 sm:h-11 sm:w-11"
+              textClassName="text-xs sm:text-sm"
               roundedClassName="rounded-xl"
               className="ring-1 ring-zinc-200 dark:ring-white/10"
             />
             <div className="min-w-0">
               <h2
                 id="account-modal-title"
-                className="truncate text-base font-semibold text-zinc-950 dark:text-zinc-50"
+                className="truncate text-[15px] sm:text-base font-semibold text-zinc-950 dark:text-zinc-50"
               >
                 {session.user.name}
               </h2>
-              <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="truncate text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
                 {session.user.email} ·{' '}
                 {session.source === 'cpanel-api'
                   ? 'Tersinkron ke Cloud'
@@ -508,7 +512,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup pengaturan akun"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -518,14 +522,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         <div
           role="tablist"
           aria-label="Menu pengaturan akun"
-          className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-zinc-200 px-4 pt-1.5 sm:px-6 sm:pt-2 dark:border-zinc-800"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'profile'}
             onClick={() => setActiveTab('profile')}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'profile'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -540,7 +544,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'sync'}
             onClick={() => setActiveTab('sync')}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'sync'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -555,7 +559,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'developer'}
             onClick={() => setActiveTab('developer')}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 border-b-2 px-2.5 sm:px-3 py-2 text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'developer'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -569,24 +573,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {activeTab === 'profile' && (
-            <div key="tab-profile" className="nuvra-tab-in space-y-6">
-              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <div key="tab-profile" className="nuvra-tab-in space-y-4 sm:space-y-6">
+              <p className="text-[11.5px] sm:text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 Atur foto profil, nama tampilan, warna avatar, dan kata sandi akun kamu.
               </p>
 
-              <form onSubmit={handleSaveProfile} className="space-y-5">
+              <form onSubmit={handleSaveProfile} className="space-y-4 sm:space-y-5">
                 {/* Profile Picture Picker */}
-                <div className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-zinc-900/50">
-                  <div className="relative shrink-0 self-start sm:self-auto">
+                <div className="flex flex-row items-start sm:items-center gap-3.5 sm:gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
+                  <div className="relative shrink-0">
                     <UserAvatar
                       name={displayName || session.user.name}
                       avatarColor={avatarColor}
                       avatarUrl={avatarUrlDraft}
-                      sizeClassName="h-20 w-20"
-                      textClassName="text-xl"
-                      roundedClassName="rounded-2xl"
+                      sizeClassName="h-14 w-14 sm:h-20 sm:w-20"
+                      textClassName="text-base sm:text-xl"
+                      roundedClassName="rounded-xl sm:rounded-2xl"
                       className="ring-2 ring-white shadow-sm dark:ring-zinc-800"
                     />
                     <button
@@ -595,19 +599,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       disabled={isProcessingAvatar}
                       aria-label="Pilih foto profil baru"
                       title="Pilih foto profil"
-                      className="absolute -right-1.5 -bottom-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 shadow-sm transition-transform hover:scale-105 hover:text-emerald-700 active:scale-95 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:text-emerald-400"
+                      className="absolute -right-1 -bottom-1 inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 shadow-sm transition-transform hover:scale-105 hover:text-emerald-700 active:scale-95 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:text-emerald-400"
                     >
-                      <Camera className="h-3.5 w-3.5" />
+                      <Camera className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                     </button>
                   </div>
 
-                  <div className="min-w-0 flex-1 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
                     <div>
                       <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         Foto Profil
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                        Unggah gambar (JPG, PNG, atau WebP) untuk mengganti inisial di pojok kanan atas. Foto otomatis dipotong persegi dan diperkecil agar ringan.
+                        Unggah gambar (JPG, PNG, atau WebP) untuk mengganti inisial di pojok kanan atas. Otomatis dipotong persegi.
                       </p>
                     </div>
 
@@ -624,7 +628,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
                         disabled={isProcessingAvatar}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 active:scale-[0.98] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 active:scale-[0.98] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
                       >
                         <Upload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>
@@ -647,7 +651,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 'Foto dihapus. Klik "Simpan Profil" untuk kembali ke avatar inisial.',
                             });
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Hapus foto</span>
@@ -657,7 +661,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4">
                   <div>
                     <label
                       htmlFor="account-display-name"
@@ -670,7 +674,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[13px] sm:px-3.5 sm:text-sm text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
@@ -685,7 +689,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       type="email"
                       value={session.user.email}
                       disabled
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400"
+                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-[13px] sm:px-3.5 sm:text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400"
                     />
                   </div>
                 </div>
@@ -1019,7 +1023,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             ) : null;
                           })()}
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-col gap-2 sm:flex-row">
                           <input
                             id="sync-cpanel-base-url"
                             type="text"
@@ -1318,14 +1322,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </p>
                 )}
 
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
                     Active keys rotate &amp; fail over automatically on 401/403/429.
                   </span>
                   <button
                     type="submit"
                     disabled={isSavingKeys}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>
@@ -1511,14 +1515,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800">
           <button
             type="button"
             onClick={async () => {
               await onSignOut();
               onClose();
             }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 whitespace-nowrap"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 whitespace-nowrap"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Keluar Akun</span>
@@ -1527,7 +1531,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] rounded-xl border border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="min-h-[36px] rounded-xl border border-zinc-300 px-4 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             Selesai
           </button>

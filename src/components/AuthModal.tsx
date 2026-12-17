@@ -136,18 +136,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="nuvra-modal-in flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[94dvh] sm:max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-zinc-300/80 dark:bg-zinc-700/80 sm:hidden"
+        />
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <div>
+        <div className="flex shrink-0 items-start justify-between gap-2.5 border-b border-zinc-200 px-4 py-3 sm:px-6 sm:py-4 dark:border-zinc-800">
+          <div className="min-w-0 flex-1">
             <h2
               id="auth-modal-title"
-              className="font-serif text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-50"
+              className="font-serif text-lg sm:text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-50"
             >
               {view === 'login'
                 ? 'Selamat datang kembali'
@@ -155,7 +159,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 ? 'Buat akun baru'
                 : 'Reset kata sandi'}
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <p className="mt-0.5 text-[11px] sm:text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
               {view === 'forgot'
                 ? 'Pulihkan akses ke akun Nuvra kamu'
                 : syncConfig.mode === 'cpanel-api'
@@ -167,13 +171,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close authentication dialog"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl sm:rounded-lg bg-zinc-100/80 sm:bg-transparent text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-white/[0.06] dark:sm:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-6 sm:py-5">
           {/* Segmented Mode Tabs */}
           {view !== 'forgot' ? (
             <div

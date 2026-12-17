@@ -53,15 +53,15 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
-    <div className="min-w-0 w-full space-y-3.5 text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200">
+    <div className="min-w-0 w-full space-y-3 sm:space-y-3.5 text-[13.5px] sm:text-[15px] leading-[1.6] sm:leading-[1.7] text-zinc-800 dark:text-zinc-200">
       {blocks.map((block, idx) => {
         if (block.type === 'heading') {
           const sizeClass =
             block.level === 1
-              ? 'text-xl font-semibold tracking-tight mt-5 mb-2'
+              ? 'text-[17px] sm:text-xl font-semibold tracking-tight mt-4 sm:mt-5 mb-1.5 sm:mb-2'
               : block.level === 2
-              ? 'text-lg font-semibold tracking-tight mt-4 mb-1.5'
-              : 'text-base font-semibold mt-3 mb-1';
+              ? 'text-[15.5px] sm:text-lg font-semibold tracking-tight mt-3.5 sm:mt-4 mb-1 sm:mb-1.5'
+              : 'text-sm sm:text-base font-semibold mt-2.5 sm:mt-3 mb-1';
           return (
             <div key={idx} className={`${sizeClass} [overflow-wrap:anywhere] break-words text-zinc-950 dark:text-zinc-50`}>
               {renderInline(block.text)}
@@ -81,7 +81,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <blockquote
               key={idx}
-              className="rounded-xl border border-zinc-200/80 bg-zinc-100/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] break-words text-zinc-700 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-zinc-300"
+              className="rounded-xl border border-zinc-200/80 bg-zinc-100/60 px-3 py-2 sm:px-4 sm:py-3 text-[13px] sm:text-sm leading-relaxed [overflow-wrap:anywhere] break-words text-zinc-700 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-zinc-300"
             >
               {renderInline(block.text)}
             </blockquote>
@@ -96,14 +96,14 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <hr
               key={idx}
-              className="my-4 border-zinc-200 dark:border-zinc-800"
+              className="my-3.5 sm:my-4 border-zinc-200 dark:border-zinc-800"
             />
           );
         }
 
         if (block.type === 'ul') {
           return (
-            <ul key={idx} className="list-disc space-y-1.5 pl-5">
+            <ul key={idx} className="list-disc space-y-1 sm:space-y-1.5 pl-4 sm:pl-5">
               {block.items.map((item, itemIdx) => (
                 <li key={itemIdx} className="[overflow-wrap:anywhere] break-words">
                   {renderInline(item)}
@@ -115,7 +115,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
         if (block.type === 'ol') {
           return (
-            <ol key={idx} className="list-decimal space-y-1.5 pl-5">
+            <ol key={idx} className="list-decimal space-y-1 sm:space-y-1.5 pl-4 sm:pl-5">
               {block.items.map((item, itemIdx) => (
                 <li key={itemIdx} className="[overflow-wrap:anywhere] break-words">
                   {renderInline(item)}
@@ -131,13 +131,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               key={idx}
               className="max-w-full overflow-x-auto rounded-xl border border-zinc-200/85 bg-white/60 dark:border-white/[0.08] dark:bg-white/[0.015]"
             >
-              <table className="w-full border-collapse text-left text-sm tabular-nums">
+              <table className="w-full border-collapse text-left text-xs sm:text-sm tabular-nums">
                 <thead className="bg-zinc-100/75 dark:bg-white/[0.04]">
                   <tr>
                     {block.headers.map((head, hIdx) => (
                       <th
                         key={hIdx}
-                        className="border-b border-zinc-200 px-3.5 py-2.5 font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-100"
+                        className="border-b border-zinc-200 px-2.5 py-2 sm:px-3.5 sm:py-2.5 font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-100"
                       >
                         {renderInline(head)}
                       </th>
@@ -151,7 +151,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                       className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/40"
                     >
                       {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="px-3.5 py-2.5 text-zinc-700 dark:text-zinc-300">
+                        <td key={cIdx} className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-zinc-700 dark:text-zinc-300">
                           {renderInline(cell)}
                         </td>
                       ))}
@@ -434,14 +434,14 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
 
   return (
     <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-zinc-200/90 bg-[#111317] text-zinc-100 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-none">
-      <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#171A20] px-3.5 py-2 text-xs text-zinc-400">
+      <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#171A20] px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs text-zinc-400">
         <span className="font-mono lowercase">{language || 'text'}</span>
         <div className="flex items-center gap-2">
           {artifact && onOpenArtifact && (
             <button
               type="button"
               onClick={() => onOpenArtifact(artifact)}
-              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-emerald-400 transition-colors hover:bg-zinc-800 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] sm:text-xs font-medium text-emerald-400 transition-colors hover:bg-zinc-800 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 whitespace-nowrap shrink-0"
             >
               <PanelRightOpen className="h-3.5 w-3.5" />
               <span>{artifact.previewable ? 'Preview' : 'Open artifact'}</span>
@@ -451,7 +451,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
             type="button"
             onClick={handleCopy}
             aria-label={`Copy ${language || 'code'} snippet`}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] sm:text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 whitespace-nowrap shrink-0"
           >
             {copied ? (
               <>
@@ -467,7 +467,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
           </button>
         </div>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-[13px] leading-relaxed text-zinc-100">
+      <pre className="overflow-x-auto p-3 sm:p-3.5 font-mono text-[12px] sm:text-[13px] leading-relaxed text-zinc-100">
         <HighlightedCode code={code} language={language} isStreaming={isStreaming} />
       </pre>
     </div>
