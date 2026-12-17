@@ -865,12 +865,15 @@ function normalizeServerKeys(values) {
  * (deduplicated, capped at MAX_SERVER_KEYS, invalid/unsafe values dropped).
  */
 function resolveServerKeyList() {
+  // Every source is split on comma/newline/semicolon, so a comma-joined
+  // value in the legacy single-key vars (NVIDIA_API_KEY / UPSTREAM_API_KEY)
+  // is treated as a key pool too, never as one bogus key.
   return normalizeApiKeyList(
     [
       ...splitEnvKeyList(getEnv('UPSTREAM_API_KEYS')),
       ...splitEnvKeyList(getEnv('NVIDIA_API_KEYS')),
-      getEnv('UPSTREAM_API_KEY'),
-      getEnv('NVIDIA_API_KEY'),
+      ...splitEnvKeyList(getEnv('UPSTREAM_API_KEY')),
+      ...splitEnvKeyList(getEnv('NVIDIA_API_KEY')),
     ],
     MAX_SERVER_KEYS
   );

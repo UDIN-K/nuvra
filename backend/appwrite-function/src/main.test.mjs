@@ -233,6 +233,21 @@ test('resolveServerKeyList parses NVIDIA_API_KEYS pool, dedupes, drops unsafe va
     }
   );
 
+  // Legacy single-key var holding a comma-joined pool still splits correctly
+  await withMockedEnvAndFetch(
+    {
+      NVIDIA_API_KEY: 'nvapi-legacy-one111, nvapi-legacy-two222,nvapi-legacy-three33',
+    },
+    null,
+    () => {
+      assert.deepEqual(resolveServerKeyList(), [
+        'nvapi-legacy-one111',
+        'nvapi-legacy-two222',
+        'nvapi-legacy-three33',
+      ]);
+    }
+  );
+
   await withMockedEnvAndFetch(
     {
       NVIDIA_API_KEYS: Array.from(
