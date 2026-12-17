@@ -3,27 +3,18 @@ import {
   Blocks,
   BookOpen,
   Download,
-  LogIn,
   MessageSquarePlus,
   Moon,
   PanelLeftClose,
   Pencil,
   Pin,
   Search,
-  Server,
   Sun,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { getUserInitials } from '../services/cpanelSyncClient';
-import type {
-  AppwriteConfig,
-  AuthSession,
-  Conversation,
-  CpanelSyncConfig,
-  SyncStateStatus,
-} from '../types/chat';
+import type { Conversation } from '../types/chat';
 import { groupConversationsByDate } from '../utils/chatStorage';
 
 interface SidebarProps {
@@ -32,11 +23,7 @@ interface SidebarProps {
   isOpen: boolean;
   isMobileOpen: boolean;
   theme: 'light' | 'dark';
-  appwriteConfig: AppwriteConfig;
   installedSkillCount: number;
-  authSession: AuthSession | null;
-  syncConfig: CpanelSyncConfig;
-  syncStatus: SyncStateStatus;
   onSelectConversation: (id: string) => void;
   onNewChat: () => void;
   onDeleteConversation: (id: string) => void;
@@ -47,9 +34,6 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   onCloseMobile: () => void;
   onToggleTheme: () => void;
-  onOpenAppwriteSettings: () => void;
-  onOpenAuth: () => void;
-  onOpenAccount: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
@@ -60,11 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   isMobileOpen,
   theme,
-  appwriteConfig,
   installedSkillCount,
-  authSession,
-  syncConfig,
-  syncStatus,
   onSelectConversation,
   onNewChat,
   onDeleteConversation,
@@ -75,9 +55,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   onCloseMobile,
   onToggleTheme,
-  onOpenAppwriteSettings,
-  onOpenAuth,
-  onOpenAccount,
   onExportBackup,
   onImportBackup,
 }) => {
@@ -111,13 +88,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     () => groupConversationsByDate(filteredConversations.filter((c) => !c.pinned)),
     [filteredConversations]
   );
-
-  const connectionLabel =
-    appwriteConfig.mode === 'function-url'
-      ? 'Function URL'
-      : appwriteConfig.mode === 'appwrite-sdk'
-      ? 'Execution API'
-      : 'Preview';
 
   const commitRename = (id: string) => {
     const trimmed = draftTitle.trim();
@@ -171,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="truncate">{conv.title}</span>
         </button>
 
-        <div className="absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="absolute right-1 flex items-center gap-0.5 opacity-80 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
           <button
             type="button"
             onClick={(e) => {
@@ -278,16 +248,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </button>
 
-        <div className="relative pt-0.5">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search chats"
-            aria-label="Search chats"
-            className="w-full rounded-lg border border-transparent bg-zinc-200/60 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-500 focus:border-zinc-300 focus:bg-white focus:outline-none dark:bg-zinc-800/70 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-700 dark:focus:bg-zinc-900"
-          />
+        <div className="pt-0.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search chats"
+              aria-label="Search chats"
+              className="w-full rounded-lg border border-transparent bg-zinc-200/60 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-500 focus:border-zinc-300 focus:bg-white focus:outline-none dark:bg-zinc-800/70 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-700 dark:focus:bg-zinc-900"
+            />
+          </div>
         </div>
       </div>
 
@@ -325,25 +297,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </nav>
 
-      {/* Bottom Settings & Theme */}
-      <div className="border-t border-zinc-200 p-3 space-y-1.5 dark:border-zinc-800">
-        <button
-          type="button"
-          onClick={() => {
-            onOpenAppwriteSettings();
-            onCloseMobile();
-          }}
-          className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
-        >
-          <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-            <Server className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="truncate">Appwrite</span>
-          </span>
-          <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400 whitespace-nowrap shrink-0">
-            {connectionLabel}
-          </span>
-        </button>
-
+      {/* Bottom Utilities */}
+      <div className="border-t border-zinc-200 p-3 space-y-2 dark:border-zinc-800">
         <button
           type="button"
           onClick={onToggleTheme}
@@ -363,98 +318,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </button>
 
-        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-          <span className="truncate text-zinc-600 dark:text-zinc-400">Backup JSON</span>
-          <div className="flex items-center gap-1 shrink-0">
-            <input
-              ref={backupInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) {
-                  void onImportBackup(file);
-                }
-              }}
-            />
-            <button
-              type="button"
-              onClick={onExportBackup}
-              aria-label="Export workspace backup as JSON"
-              title="Export workspace JSON"
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-normal text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              <Download className="h-3 w-3" />
-              <span>Export</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => backupInputRef.current?.click()}
-              aria-label="Import workspace backup JSON"
-              title="Import & merge workspace JSON"
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-normal text-zinc-600 transition-colors hover:bg-zinc-200/70 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              <Upload className="h-3 w-3" />
-              <span>Import</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="pt-1 border-t border-zinc-200/80 dark:border-zinc-800/80">
-          {authSession ? (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAccount();
-                onCloseMobile();
-              }}
-              aria-label={`Open account settings for ${authSession.user.name}`}
-              className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-zinc-200/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:hover:bg-zinc-800"
-            >
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold text-white"
-                  style={{ backgroundColor: authSession.user.avatarColor }}
-                  aria-hidden="true"
-                >
-                  {getUserInitials(authSession.user.name)}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    {authSession.user.name}
-                  </span>
-                  <span className="block truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {syncStatus === 'syncing'
-                      ? 'Syncing…'
-                      : syncStatus === 'error'
-                      ? 'Sync error'
-                      : syncConfig.mode === 'cpanel-api'
-                      ? 'cPanel synced'
-                      : 'Local account'}
-                  </span>
-                </span>
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth();
-                onCloseMobile();
-              }}
-              className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              <span className="flex items-center gap-2 whitespace-nowrap">
-                <LogIn className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>Sign in</span>
-              </span>
-              <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
-                Guest
-              </span>
-            </button>
-          )}
+        <div className="grid grid-cols-2 gap-1.5">
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) {
+                void onImportBackup(file);
+              }
+            }}
+          />
+          <button
+            type="button"
+            onClick={onExportBackup}
+            aria-label="Export workspace backup as JSON"
+            title="Export workspace JSON"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <Download className="h-3 w-3 shrink-0" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            aria-label="Import workspace backup JSON"
+            title="Import & merge workspace JSON"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <Upload className="h-3 w-3 shrink-0" />
+            <span>Import JSON</span>
+          </button>
         </div>
       </div>
     </div>
@@ -471,7 +368,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </aside>
 
       {isMobileOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="fixed inset-0 z-40 flex h-dvh md:hidden">
           <button
             type="button"
             aria-label="Close navigation overlay"

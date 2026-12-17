@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  Database,
   Download,
   Eye,
   EyeOff,
   FileArchive,
   RefreshCw,
+  RotateCcw,
   Shield,
   Sparkles,
   X,
@@ -18,9 +20,18 @@ import {
   testAppwriteConnection,
   validateAppwriteConfig,
 } from '../services/appwriteClient';
+import {
+  testCpanelHealth,
+  validateCpanelConfig,
+} from '../services/cpanelSyncClient';
+import {
+  DEFAULT_APPWRITE_FUNCTION_URL,
+  getDefaultCpanelSyncConfig,
+} from '../utils/chatStorage';
 import type {
   AppwriteConfig,
   AppwriteConnectionMode,
+  CpanelSyncConfig,
   NvidiaModel,
 } from '../types/chat';
 import {
@@ -64,7 +75,7 @@ function createInitialBundleOptions(
     authBridgeSecret: '',
     allowClientApiKey: !defaultAuthApiUrl,
     requireUserApiKey: false,
-    timeoutMs: 55000,
+    timeoutMs: 90000,
     allowLocalUpstream: false,
     embedSecretsInBundle: true,
   };
@@ -73,12 +84,15 @@ function createInitialBundleOptions(
 interface AppwriteModalProps {
   isOpen: boolean;
   config: AppwriteConfig;
+  syncConfig?: CpanelSyncConfig;
   defaultAuthApiUrl?: string;
   userAuth?: {
     authToken?: string;
     clientApiKeys?: string[];
   };
   onSave: (config: AppwriteConfig) => void;
+  onSaveSyncConfig?: (config: CpanelSyncConfig) => void;
+  onResetSyncConfig?: () => CpanelSyncConfig;
   onModelsSynced?: (models: NvidiaModel[]) => void;
   onClose: () => void;
 }
@@ -86,16 +100,29 @@ interface AppwriteModalProps {
 export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   isOpen,
   config,
+  syncConfig,
   defaultAuthApiUrl,
   userAuth,
   onSave,
+  onSaveSyncConfig,
+  onResetSyncConfig,
   onModelsSynced,
   onClose,
 }) => {
+  const defaultSyncConfig = useMemo(() => getDefaultCpanelSyncConfig(), []);
   const [activeTab, setActiveTab] = useState<
-    'connection' | 'bundle-zip' | 'function-code'
+    'connection' | 'cpanel' | 'bundle-zip' | 'function-code'
   >('connection');
   const [draft, setDraft] = useState<AppwriteConfig>(config);
+  const [draftSync, setDraftSync] = useState<CpanelSyncConfig>(
+    syncConfig || defaultSyncConfig
+  );
+  const [cpanelError, setCpanelError] = useState<string | null>(null);
+  const [cpanelTestResult, setCpanelTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [isTestingCpanel, setIsTestingCpanel] = useState(false);
   const [errors, setErrors] = useState<
     Partial<Record<'functionUrl' | 'endpoint' | 'projectId' | 'functionId', string>>
   >({});
@@ -105,7 +132,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   } | null>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncingModels, setIsSyncingModels] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<'main' | 'pkg' | 'preview' | null>(null);
+  const [copiedCode, setCopiedCode] = useState<'main' | 'pkg' | 'preview' | 'origin' | null>(null);
   const [showProxySecret, setShowProxySecret] = useState(false);
 
   const [bundleOpts, setBundleOpts] = useState<AppwriteBundleOptions>(() =>
@@ -126,6 +153,10 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setDraft(config);
+      setDraftSync(syncConfig || defaultSyncConfig);
+      setCpanelError(null);
+      setCpanelTestResult(null);
+      setIsTestingCpanel(false);
       setErrors({});
       setTestResult(null);
       setShowProxySecret(false);
@@ -135,7 +166,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
       setShowBundleProxySecret(false);
       setBundleNotice(null);
     }
-  }, [isOpen, config, defaultAuthApiUrl]);
+  }, [isOpen, config, syncConfig, defaultSyncConfig, defaultAuthApiUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -204,22 +235,72 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
     const res = await fetchAvailableModels(draft, userAuth);
     if (res.error) {
       setTestResult({ ok: false, message: res.error });
-    } else if (res.fromLive) {
+    } else {
       onModelsSynced?.(res.models);
       setTestResult({
         ok: true,
         message: `Synced ${res.models.length} live models from your upstream proxy.`,
       });
-    } else {
-      setTestResult({
-        ok: true,
-        message: `Preview mode uses ${res.models.length} built-in models. Connect Appwrite to fetch live models from your proxy.`,
-      });
     }
     setIsSyncingModels(false);
   };
 
-  const handleCopySnippet = async (which: 'main' | 'pkg' | 'preview', text: string) => {
+  const isDraftSyncCustom =
+    draftSync.mode !== defaultSyncConfig.mode ||
+    draftSync.apiBaseUrl.trim() !== defaultSyncConfig.apiBaseUrl.trim() ||
+    draftSync.autoSync !== defaultSyncConfig.autoSync;
+
+  const handleSaveCpanel = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned: CpanelSyncConfig = {
+      ...draftSync,
+      apiBaseUrl: draftSync.apiBaseUrl.trim(),
+    };
+    const check = validateCpanelConfig(cleaned);
+    if (!check.valid) {
+      setCpanelError(check.error || 'Enter a valid cPanel API URL.');
+      return;
+    }
+    setCpanelError(null);
+    onSaveSyncConfig?.(cleaned);
+    onClose();
+  };
+
+  const handleTestCpanel = async () => {
+    const cleaned: CpanelSyncConfig = {
+      ...draftSync,
+      apiBaseUrl: draftSync.apiBaseUrl.trim(),
+    };
+    const check = validateCpanelConfig(cleaned);
+    if (!check.valid) {
+      setCpanelError(check.error || 'Enter a valid cPanel API URL.');
+      setCpanelTestResult(null);
+      return;
+    }
+    setCpanelError(null);
+    setIsTestingCpanel(true);
+    const res = await testCpanelHealth(cleaned);
+    setCpanelTestResult(res);
+    setIsTestingCpanel(false);
+  };
+
+  const handleResetCpanelDefault = () => {
+    const next = onResetSyncConfig ? onResetSyncConfig() : getDefaultCpanelSyncConfig();
+    setDraftSync(next);
+    setCpanelError(null);
+    setCpanelTestResult({
+      ok: true,
+      message:
+        next.mode === 'cpanel-api'
+          ? `Restored hosting default (${next.apiBaseUrl}).`
+          : 'Restored default (Browser Only).',
+    });
+  };
+
+  const handleCopySnippet = async (
+    which: 'main' | 'pkg' | 'preview' | 'origin',
+    text: string
+  ) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedCode(which);
@@ -316,16 +397,16 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
               id="appwrite-modal-title"
               className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
             >
-              Appwrite &amp; NVIDIA NIM Connection
+              Connection &amp; Account Settings
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Keep your NVIDIA API key securely inside an Appwrite Function and fetch from this static app.
+              Configure your AI proxy endpoint and choose where account sign-in and chat sync connect.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Appwrite settings"
+            aria-label="Close connection settings"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -333,9 +414,15 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800">
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'connection'}
             onClick={() => setActiveTab('connection')}
             className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'connection'
@@ -343,10 +430,26 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            Connection Endpoint
+            AI Endpoint
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'cpanel'}
+            onClick={() => setActiveTab('cpanel')}
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              activeTab === 'cpanel'
+                ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" />
+            <span>Account &amp; Login (cPanel)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bundle-zip'}
             onClick={() => {
               setBundleOpts((prev) => ({
                 ...prev,
@@ -354,6 +457,10 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 projectId: draft.projectId || prev.projectId,
                 functionId: draft.functionId || prev.functionId,
                 proxySecret: draft.proxySecret ?? prev.proxySecret,
+                authApiUrl:
+                  draftSync.mode === 'cpanel-api'
+                    ? draftSync.apiBaseUrl.trim()
+                    : prev.authApiUrl,
               }));
               setActiveTab('bundle-zip');
             }}
@@ -368,6 +475,8 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'function-code'}
             onClick={() => setActiveTab('function-code')}
             className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'function-code'
@@ -387,18 +496,13 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 <span className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Fetch Mode
                 </span>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {(
                     [
                       {
-                        id: 'preview',
-                        label: 'Preview Mode',
-                        desc: 'Local interactive simulation',
-                      },
-                      {
                         id: 'function-url',
                         label: 'Function URL',
-                        desc: 'Direct Appwrite domain fetch',
+                        desc: 'Direct Appwrite domain fetch with streaming',
                       },
                       {
                         id: 'appwrite-sdk',
@@ -431,20 +535,32 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 </div>
               </div>
 
-              {draft.mode === 'preview' && (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300">
-                  Preview Mode lets you explore the chat interface, reasoning traces, and live HTML/SVG Artifacts without deploying an Appwrite Function yet. Switch to <strong>Function URL</strong> or <strong>Execution API</strong> once your Appwrite Function is live.
-                </div>
-              )}
-
               {draft.mode === 'function-url' && (
                 <div>
-                  <label
-                    htmlFor="appwrite-function-url"
-                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Appwrite Function Domain URL
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="appwrite-function-url"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      Appwrite Function Domain URL
+                    </label>
+                    {draft.functionUrl.trim() !== DEFAULT_APPWRITE_FUNCTION_URL && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            functionUrl: DEFAULT_APPWRITE_FUNCTION_URL,
+                          }));
+                          setErrors({});
+                          setTestResult(null);
+                        }}
+                        className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                      >
+                        Use default URL
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="appwrite-function-url"
                     type="url"
@@ -453,7 +569,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                       setDraft((prev) => ({ ...prev, functionUrl: e.target.value }));
                       setErrors({});
                     }}
-                    placeholder="https://67a1b2c3d4e5.appwrite.global/"
+                    placeholder={DEFAULT_APPWRITE_FUNCTION_URL}
                     className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   />
                   {errors.functionUrl && (
@@ -462,7 +578,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                     </p>
                   )}
                   <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    The static app sends a POST request with model, messages, temperature, and max_tokens to this URL.
+                    Sends POST requests with model, messages, temperature, and max_tokens directly to your Appwrite Function.
                   </p>
                 </div>
               )}
@@ -548,50 +664,78 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 </div>
               )}
 
-              {draft.mode !== 'preview' && (
-                <div>
-                  <label
-                    htmlFor="appwrite-proxy-secret"
-                    className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              <div>
+                <label
+                  htmlFor="appwrite-proxy-secret"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  <Shield className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Proxy Access Token (optional · X-Proxy-Secret)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    id="appwrite-proxy-secret"
+                    type={showProxySecret ? 'text' : 'password'}
+                    value={draft.proxySecret || ''}
+                    onChange={(e) => {
+                      setDraft((prev) => ({
+                        ...prev,
+                        proxySecret: e.target.value,
+                      }));
+                      setTestResult(null);
+                    }}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Leave blank if PROXY_SECRET is not set on your Function"
+                    className="w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-10 pl-3.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowProxySecret((prev) => !prev)}
+                    aria-label={
+                      showProxySecret ? 'Hide proxy access token' : 'Show proxy access token'
+                    }
+                    className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                   >
-                    <Shield className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Proxy Access Token (optional · X-Proxy-Secret)</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="appwrite-proxy-secret"
-                      type={showProxySecret ? 'text' : 'password'}
-                      value={draft.proxySecret || ''}
-                      onChange={(e) => {
-                        setDraft((prev) => ({
-                          ...prev,
-                          proxySecret: e.target.value,
-                        }));
-                        setTestResult(null);
-                      }}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="Leave blank if PROXY_SECRET is not set on your Function"
-                      className="w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-10 pl-3.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowProxySecret((prev) => !prev)}
-                      aria-label={
-                        showProxySecret ? 'Hide proxy access token' : 'Show proxy access token'
-                      }
-                      className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                    >
-                      {showProxySecret ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    {showProxySecret ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  Matches your Appwrite Function&apos;s <code className="font-mono">PROXY_SECRET</code> gate (not your server-side <code className="font-mono">NVIDIA_API_KEY</code>). Kept strictly in session memory and cleared on page refresh — never saved to <code className="font-mono">localStorage</code>.
+                </p>
+              </div>
+
+              {getBrowserOrigin() && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3 py-2 text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                      Current Origin (<code className="font-mono">ALLOWED_ORIGIN</code>):
+                    </span>{' '}
+                    <code className="font-mono text-zinc-900 dark:text-zinc-100">
+                      {getBrowserOrigin()}
+                    </code>
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                    Matches your Appwrite Function&apos;s <code className="font-mono">PROXY_SECRET</code> gate (not your server-side <code className="font-mono">NVIDIA_API_KEY</code>). Kept strictly in session memory and cleared on page refresh — never saved to <code className="font-mono">localStorage</code>.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySnippet('origin', getBrowserOrigin())}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    {copiedCode === 'origin' ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-500" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy origin</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
 
@@ -604,6 +748,179 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   }`}
                 >
                   {testResult.message}
+                </div>
+              )}
+            </form>
+          ) : activeTab === 'cpanel' ? (
+            <form id="cpanel-config-form" onSubmit={handleSaveCpanel} className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
+                <div className="min-w-0">
+                  <span className="font-medium text-zinc-800 dark:text-zinc-100">
+                    {defaultSyncConfig.mode === 'cpanel-api'
+                      ? 'Hosting default: '
+                      : 'Hosting default: '}
+                  </span>
+                  {defaultSyncConfig.mode === 'cpanel-api' ? (
+                    <code className="break-all font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                      {defaultSyncConfig.apiBaseUrl}
+                    </code>
+                  ) : (
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      Browser Only (or configure <code className="font-mono">VITE_CPANEL_API_URL</code> on your hosting build)
+                    </span>
+                  )}
+                </div>
+                {isDraftSyncCustom && (
+                  <button
+                    type="button"
+                    onClick={handleResetCpanelDefault}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset to default</span>
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <span className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Account &amp; Login Destination
+                </span>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        id: 'cpanel-api',
+                        label: 'cPanel Server API',
+                        desc: 'Route sign-in, signup, and sync to your cPanel PHP + MySQL API',
+                      },
+                      {
+                        id: 'local-fallback',
+                        label: 'Browser Only (Local)',
+                        desc: 'Store accounts and chat history directly in this browser',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const selected = draftSync.mode === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setDraftSync((prev) => ({ ...prev, mode: item.id }));
+                          setCpanelError(null);
+                          setCpanelTestResult(null);
+                        }}
+                        className={`rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                          selected
+                            ? 'border-emerald-600 bg-emerald-50/60 dark:border-emerald-500 dark:bg-emerald-950/30'
+                            : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          {item.label}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {item.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {draftSync.mode === 'cpanel-api' && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="settings-cpanel-base-url"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                    >
+                      cPanel API Base URL
+                    </label>
+                    {defaultSyncConfig.apiBaseUrl &&
+                      draftSync.apiBaseUrl.trim() !== defaultSyncConfig.apiBaseUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftSync((prev) => ({
+                              ...prev,
+                              apiBaseUrl: defaultSyncConfig.apiBaseUrl,
+                            }));
+                            setCpanelError(null);
+                            setCpanelTestResult(null);
+                          }}
+                          className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                        >
+                          Use hosting default
+                        </button>
+                      )}
+                  </div>
+                  <input
+                    id="settings-cpanel-base-url"
+                    type="text"
+                    value={draftSync.apiBaseUrl}
+                    onChange={(e) => {
+                      setDraftSync((prev) => ({
+                        ...prev,
+                        apiBaseUrl: e.target.value,
+                      }));
+                      setCpanelError(null);
+                      setCpanelTestResult(null);
+                    }}
+                    placeholder={
+                      defaultSyncConfig.apiBaseUrl || 'https://api.yourdomain.com or /api'
+                    }
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                  {cpanelError && (
+                    <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+                      {cpanelError}
+                    </p>
+                  )}
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    Sign in, account creation, and workspace sync will connect to{' '}
+                    <code className="font-mono">/auth/*</code> and{' '}
+                    <code className="font-mono">/sync/state</code> under this URL.
+                  </p>
+                </div>
+              )}
+
+              <label
+                htmlFor="settings-cpanel-autosync"
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-200 px-4 py-3 dark:border-zinc-800"
+              >
+                <div>
+                  <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                    Auto-sync workspace changes
+                  </div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Keep conversations, custom prompts, and skills synced when signed in
+                  </div>
+                </div>
+                <input
+                  id="settings-cpanel-autosync"
+                  type="checkbox"
+                  checked={draftSync.autoSync}
+                  onChange={(e) =>
+                    setDraftSync((prev) => ({
+                      ...prev,
+                      autoSync: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 shrink-0 accent-emerald-600"
+                />
+              </label>
+
+              {cpanelTestResult && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    cpanelTestResult.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'
+                  }`}
+                >
+                  {cpanelTestResult.message}
                 </div>
               )}
             </form>
@@ -804,13 +1121,13 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                       id="bundle-timeout-ms"
                       type="number"
                       min={5000}
-                      max={120000}
+                      max={600000}
                       step={1000}
                       value={bundleOpts.timeoutMs}
                       onChange={(e) => {
                         setBundleOpts((prev) => ({
                           ...prev,
-                          timeoutMs: Number(e.target.value) || 55000,
+                          timeoutMs: Number(e.target.value) || 90000,
                         }));
                         setBundleErrors((prev) => ({ ...prev, timeoutMs: undefined }));
                       }}
@@ -1197,7 +1514,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   Under Function <strong>Settings &rarr; Variables</strong>, add <code className="font-mono">NVIDIA_API_KEY</code> (from build.nvidia.com) and restrict <code className="font-mono">ALLOWED_ORIGIN</code> to your site domain.
                 </li>
                 <li>
-                  Optional variables: <code className="font-mono">PROXY_SECRET</code> (require <code className="font-mono">X-Proxy-Secret</code>), <code className="font-mono">UPSTREAM_BASE_URL</code> &amp; <code className="font-mono">UPSTREAM_API_KEY</code> (any OpenAI-compatible <code className="font-mono">https://.../v1</code> provider), and <code className="font-mono">UPSTREAM_TIMEOUT_MS</code> (<code className="font-mono">5000</code>&ndash;<code className="font-mono">120000</code>).
+                  Optional variables: <code className="font-mono">PROXY_SECRET</code> (require <code className="font-mono">X-Proxy-Secret</code>), <code className="font-mono">UPSTREAM_BASE_URL</code> &amp; <code className="font-mono">UPSTREAM_API_KEY</code> (any OpenAI-compatible <code className="font-mono">https://.../v1</code> provider), and <code className="font-mono">UPSTREAM_TIMEOUT_MS</code> (<code className="font-mono">5000</code>&ndash;<code className="font-mono">600000</code> idle/first-byte timeout).
                 </li>
                 <li>
                   Deploy the two files below (loaded directly from <code className="font-mono">backend/appwrite-function/</code>), then paste the generated Function domain URL into <strong>Connection Endpoint</strong>.
@@ -1260,10 +1577,10 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-6 py-3.5 dark:border-zinc-800">
           {activeTab === 'connection' ? (
             <>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleTest}
@@ -1272,16 +1589,14 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 >
                   {isTesting ? 'Testing…' : 'Test Connection'}
                 </button>
-                {draft.mode !== 'preview' && (
-                  <button
-                    type="button"
-                    onClick={handleSyncModels}
-                    disabled={isSyncingModels || isTesting}
-                    className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-                  >
-                    {isSyncingModels ? 'Syncing…' : 'Fetch Models'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleSyncModels}
+                  disabled={isSyncingModels || isTesting}
+                  className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                >
+                  {isSyncingModels ? 'Syncing…' : 'Fetch Models'}
+                </button>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1297,6 +1612,35 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                   className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700"
                 >
                   Save Connection
+                </button>
+              </div>
+            </>
+          ) : activeTab === 'cpanel' ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestCpanel}
+                  disabled={isTestingCpanel}
+                  className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                >
+                  {isTestingCpanel ? 'Testing…' : 'Test Server'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-xl px-3.5 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="cpanel-config-form"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+                >
+                  Save Account Server
                 </button>
               </div>
             </>

@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  StreamCompletionError,
   buildNvidiaPayload,
   extractCompletionFromJson,
+  formatAppwriteFetchError,
   parseNvidiaModelsResponse,
   parseSseLine,
   prepareAppwriteRequest,
+  readSseCompletionStream,
   resolveEffectiveInferenceConfig,
   validateAppwriteConfig,
 } from './appwriteClient';
@@ -422,4 +425,92 @@ test('prepareAppwriteRequest forwards user Authorization Bearer and X-Upstream-A
   assert.equal(innerBody.headers.Authorization, 'Bearer sess-token-xyz');
   assert.equal(innerBody.headers['X-Upstream-Api-Key'], 'nvapi-key-a');
 });
+
+test('formatAppwriteFetchError explains CORS ALLOWED_ORIGIN on NetworkError', () => {
+  const msg = formatAppwriteFetchError(
+    new TypeError('NetworkError when attempting to fetch resource.'),
+    'https://api-nuvra.appwrite.network/',
+    'https://ais-dev-example.run.app'
+  );
+  assert.match(msg, /CORS \/ Network blocked/);
+  assert.match(msg, /ALLOWED_ORIGIN/);
+  assert.match(msg, /https:\/\/ais-dev-example\.run\.app/);
+
+  const other = formatAppwriteFetchError(
+    new Error('HTTP 401 Unauthorized'),
+    'https://api-nuvra.appwrite.network/',
+    'https://ais-dev-example.run.app'
+  );
+  assert.equal(other, 'HTTP 401 Unauthorized');
+});
+
+test('readSseCompletionStream preserves partial reasoning and content on mid-stream timeout error', async () => {
+  const encoder = new TextEncoder();
+  const chunks = [
+    'data: {"choices":[{"delta":{"reasoning_content":"Step 1: Analyze inputs. "}}]}\n\n',
+    'data: {"choices":[{"delta":{"reasoning_content":"Step 2: Verify constraints."}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"Partial answer start"}}]}\n\n',
+    'data: {"error":{"message":"Upstream AI provider timed out while streaming."}}\n\n',
+  ];
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const line of chunks) {
+        controller.enqueue(encoder.encode(line));
+      }
+      controller.close();
+    },
+  });
+
+  const deltas: Array<{ content: string; reasoning: string }> = [];
+  await assert.rejects(
+    () =>
+      readSseCompletionStream(stream, (content, reasoning) => {
+        deltas.push({ content, reasoning });
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof StreamCompletionError);
+      assert.equal(err.isTimeout, true);
+      assert.match(err.message, /timed out/i);
+      assert.equal(
+        err.partialReasoning,
+        'Step 1: Analyze inputs. Step 2: Verify constraints.'
+      );
+      assert.equal(err.partialContent, 'Partial answer start');
+      return true;
+    }
+  );
+  assert.equal(deltas.length, 3);
+});
+
+test('readSseCompletionStream preserves partial reasoning if stream read rejects mid-flight', async () => {
+  const encoder = new TextEncoder();
+  let step = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (step === 0) {
+        step += 1;
+        controller.enqueue(
+          encoder.encode(
+            'data: {"choices":[{"delta":{"reasoning_content":"Deep thought chunk"}}]}\n\n'
+          )
+        );
+        return;
+      }
+      controller.error(new Error('network stream timed out'));
+    },
+  });
+
+  await assert.rejects(
+    () => readSseCompletionStream(stream, () => {}),
+    (err: unknown) => {
+      assert.ok(err instanceof StreamCompletionError);
+      assert.equal(err.isTimeout, true);
+      assert.equal(err.partialReasoning, 'Deep thought chunk');
+      assert.equal(err.partialContent, '');
+      return true;
+    }
+  );
+});
+
 

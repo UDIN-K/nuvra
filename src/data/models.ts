@@ -196,7 +196,8 @@ export const EFFORT_LEVELS: EffortLevelOption[] = [
     description: 'Fast, concise output with minimal token overhead.',
     recommendedMaxTokens: 1024,
     recommendedTemperature: 0.3,
-    instruction: 'Keep reasoning brief and deliver the most direct answer concisely.',
+    instruction:
+      'Keep internal thinking very brief (under ~150 words) and deliver the most direct answer concisely.',
   },
   {
     id: 'medium',
@@ -204,7 +205,8 @@ export const EFFORT_LEVELS: EffortLevelOption[] = [
     description: 'Balanced reasoning depth and response speed.',
     recommendedMaxTokens: 2048,
     recommendedTemperature: 0.6,
-    instruction: 'Provide balanced analytical depth, clear structure, and practical examples.',
+    instruction:
+      'Keep internal thinking focused and concise (avoid repetitive self-checks), and provide balanced analytical depth with clear structure.',
   },
   {
     id: 'high',
@@ -278,34 +280,34 @@ export const DEFAULT_SYSTEM_PROMPT =
 export const STARTER_PROMPTS: StarterPrompt[] = [
   {
     id: 'interactive-ui',
-    title: 'Design an interactive HTML card',
-    subtitle: 'Generates a live previewable Artifact on the right',
+    title: 'Design an interactive timer card',
+    subtitle: 'Opens a live interactive preview right beside your chat',
     prompt:
       'Create a clean, interactive Pomodoro focus timer widget in a single self-contained HTML/CSS/JS artifact with start, pause, and reset controls.',
     recommendedModelId: 'qwen/qwen2.5-coder-32b-instruct',
   },
   {
-    id: 'appwrite-arch',
-    title: 'Jelaskan arsitektur Appwrite + NVIDIA',
-    subtitle: 'Panduan alur fetch static web ke NVIDIA NIM',
+    id: 'daily-writing-id',
+    title: 'Rapikan tulisan atau email profesional',
+    subtitle: 'Bantu susun pesan rapi dan sopan dalam Bahasa Indonesia',
     prompt:
-      'Jelaskan bagaimana cara kerja static web AI yang fetch ke Appwrite Function lalu memanggil NVIDIA NIM API agar API key tetap aman.',
+      'Bantu buatkan template email singkat, sopan, dan jelas untuk follow up lamaran kerja atau penawaran kerja sama dalam Bahasa Indonesia.',
     recommendedModelId: 'meta/llama-3.3-70b-instruct',
   },
   {
     id: 'reasoning-trace',
-    title: 'Solve a system scaling problem',
-    subtitle: 'Shows collapsible thought process with DeepSeek R1',
+    title: 'Break down a tough decision',
+    subtitle: 'Step-by-step pros, cons, and a practical plan',
     prompt:
-      'Compare using Appwrite Function direct domain URLs versus Appwrite Execution API for streaming AI responses to a static React app. Reason through latency, CORS, and security tradeoffs.',
+      'Help me compare buying vs. renting an apartment over a 5-year horizon. Reason step by step through hidden costs, flexibility, and financial tradeoffs.',
     recommendedModelId: 'deepseek-ai/deepseek-r1',
   },
   {
     id: 'svg-diagram',
-    title: 'Generate an SVG architecture graphic',
-    subtitle: 'Renders crisp vector diagram inside Artifacts',
+    title: 'Create a visual study mindmap',
+    subtitle: 'Generates a crisp diagram you can download or inspect',
     prompt:
-      'Create an SVG architecture diagram showing Static React Frontend -> Appwrite Function Proxy -> NVIDIA NIM API with clean typography and subtle emerald accents.',
+      'Create a clean SVG mindmap diagram illustrating a balanced weekly productivity & habit system (Deep Work, Health, Learning, Rest) with modern typography and soft emerald accents.',
     recommendedModelId: 'nvidia/llama-3.1-nemotron-70b-instruct',
   },
 ];

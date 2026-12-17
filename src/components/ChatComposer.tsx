@@ -170,9 +170,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [text]);
+    if (!text) {
+      if (el.style.height !== '') {
+        el.style.height = '';
+      }
+      return;
+    }
+    const minHeight = centered ? 76 : 38;
+    const prevHeight = el.style.height;
+    el.style.height = `${minHeight}px`;
+    const nextHeight = `${Math.max(minHeight, Math.min(el.scrollHeight, 220))}px`;
+    if (nextHeight !== prevHeight) {
+      el.style.height = nextHeight;
+    } else {
+      el.style.height = prevHeight;
+    }
+  }, [text, centered]);
 
   useEffect(() => {
     if (openMenu === 'none') return;
@@ -478,7 +491,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     setFileError(null);
     setOpenMenu('none');
     if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = '';
     }
   };
 
@@ -574,13 +587,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     !isReadingFiles;
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div ref={containerRef} className="relative w-full min-w-0">
       {/* Parameters Popover */}
       {openMenu === 'params' && (
         <div
           role="dialog"
           aria-label="Model parameters"
-          className="mb-2.5 rounded-2xl border border-zinc-200 bg-white p-4 shadow-md dark:border-zinc-800 dark:bg-[#1D2024]"
+          className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+            centered ? 'top-full mt-2' : 'bottom-full mb-2'
+          }`}
         >
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -776,7 +791,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI mode"
-          className={`absolute left-0 z-30 max-h-72 w-80 max-w-[92vw] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-80 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
@@ -825,7 +840,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ? 'Choose reasoning effort level'
               : 'Choose output depth level'
           }
-          className={`absolute left-0 z-30 max-h-72 w-76 max-w-[92vw] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-80 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
@@ -880,7 +895,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose response style"
-          className={`absolute left-0 z-30 max-h-72 w-72 max-w-[92vw] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
@@ -925,13 +940,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Toggle active Hermes skills"
-          className={`absolute left-0 z-30 w-80 max-w-[92vw] rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              Installed Hermes skills
+              Installed skills
             </span>
             {activeSkills.length > 0 && (
               <button
@@ -946,7 +961,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
           {installedSkills.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
-              No skills installed yet. Browse the Hermes Skill Library to install workflows.
+              No skills installed yet. Browse the Skill Library to add workflows.
             </div>
           ) : (
             <>
@@ -1007,19 +1022,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }}
               className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-zinc-100 dark:text-emerald-400 dark:hover:bg-zinc-800"
             >
-              <span>Browse Hermes Marketplace</span>
+              <span>Browse Skill Library</span>
               <span aria-hidden="true">&rarr;</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Claude-Style Model Picker Popover */}
+      {/* Model Picker Popover */}
       {openMenu === 'model' && (
         <div
           role="dialog"
-          aria-label="Choose NVIDIA NIM model"
-          className={`absolute right-0 z-30 w-80 max-w-[92vw] rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
+          aria-label="Choose AI model"
+          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
             centered ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
@@ -1070,7 +1085,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </div>
           )}
 
-          <div className="max-h-64 space-y-0.5 overflow-y-auto">
+          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             {filteredModels.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 No matching models.
@@ -1138,7 +1153,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 disabled={isRefreshingModels}
                 className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
-                <span>Sync models from NVIDIA NIM</span>
+                <span>Refresh available models</span>
                 <RefreshCw
                   className={`h-3.5 w-3.5 text-zinc-400 ${
                     isRefreshingModels ? 'animate-spin' : ''
@@ -1158,7 +1173,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`rounded-2xl border bg-white p-3 shadow-sm transition-all focus-within:ring-2 focus-within:ring-emerald-600/15 dark:bg-[#1D2024] ${
+        className={`rounded-2xl border bg-white px-2.5 py-2.5 sm:p-3 shadow-sm transition-all focus-within:ring-2 focus-within:ring-emerald-600/15 dark:bg-[#1D2024] ${
           isDragging
             ? 'border-emerald-600 ring-2 ring-emerald-600/20'
             : 'border-zinc-200 focus-within:border-zinc-300 dark:border-zinc-800 dark:focus-within:border-zinc-700'
@@ -1354,109 +1369,37 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onPaste={handlePaste}
           placeholder="How can I help you today?"
           aria-label="Message prompt"
-          className="max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          className={`max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
+            centered ? 'min-h-[76px]' : 'min-h-[38px]'
+          }`}
         />
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pt-1">
-          {/* Left Controls: Attach, Voice, Parameters, AI Mode, Effort, Style, Thinking, Skills */}
-          <div className="flex flex-wrap items-center gap-0.5 sm:gap-1 min-w-0">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept={
-                modelCapabilities.supportsVision
-                  ? `${BASE_FILE_ACCEPT},${IMAGE_FILE_ACCEPT}`
-                  : BASE_FILE_ACCEPT
-              }
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-            {modelCapabilities.supportsVision && (
-              <input
-                ref={imageInputRef}
-                type="file"
-                multiple
-                accept={IMAGE_FILE_ACCEPT}
-                onChange={handleFileSelect}
-                className="hidden"
-              />
-            )}
-            <button
-              type="button"
-              disabled={isReadingFiles}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label={
-                modelCapabilities.supportsVision
-                  ? 'Attach PDF, Office document, text file, or image'
-                  : 'Attach PDF, Office document, or text file'
-              }
-              title={
-                modelCapabilities.supportsVision
-                  ? 'Attach PDF, DOCX, XLSX, PPTX, code, or image (or paste with Ctrl+V)'
-                  : 'Attach PDF, DOCX, XLSX, PPTX, or code (switch to a Vision model for images)'
-              }
-              className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
-            >
-              {isReadingFiles ? (
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <Paperclip className="h-4 w-4" />
-              )}
-            </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={
+            modelCapabilities.supportsVision
+              ? `${BASE_FILE_ACCEPT},${IMAGE_FILE_ACCEPT}`
+              : BASE_FILE_ACCEPT
+          }
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+        {modelCapabilities.supportsVision && (
+          <input
+            ref={imageInputRef}
+            type="file"
+            multiple
+            accept={IMAGE_FILE_ACCEPT}
+            onChange={handleFileSelect}
+            className="hidden"
+          />
+        )}
 
-            {modelCapabilities.supportsVision && (
-              <button
-                type="button"
-                disabled={isReadingFiles}
-                onClick={() => imageInputRef.current?.click()}
-                aria-label="Attach image for vision analysis"
-                title="Attach image for vision analysis (or paste with Ctrl+V)"
-                className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-950/50 dark:hover:text-sky-300 shrink-0"
-              >
-                <ImagePlus className="h-4 w-4" />
-              </button>
-            )}
-
-            {isVoiceSupported && (
-              <button
-                type="button"
-                disabled={isGenerating}
-                onClick={toggleVoiceInput}
-                aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
-                aria-pressed={isListening}
-                title={isListening ? 'Stop voice input' : 'Voice input (speech to text)'}
-                className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 shrink-0 ${
-                  isListening
-                    ? 'bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-950'
-                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                }`}
-              >
-                {isListening ? (
-                  <MicOff className="h-4 w-4" />
-                ) : (
-                  <Mic className="h-4 w-4" />
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                setOpenMenu((m) => (m === 'params' ? 'none' : 'params'))
-              }
-              aria-label="Adjust model parameters"
-              aria-expanded={openMenu === 'params'}
-              title="Adjust model parameters"
-              className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 shrink-0 ${
-                openMenu === 'params'
-                  ? 'bg-zinc-100 text-emerald-600 dark:bg-zinc-800 dark:text-emerald-400'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-              }`}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </button>
-
+        <div className="mt-2 space-y-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800/80">
+          {/* Row 1: AI Configuration Controls (single horizontal strip so composer height never jumps) */}
+          <div className="flex flex-nowrap items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() =>
@@ -1465,13 +1408,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label={`AI mode: ${activeAiMode.name}`}
               aria-expanded={openMenu === 'mode'}
               title={`AI mode: ${activeAiMode.name}`}
-              className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 aiMode !== 'standard' || openMenu === 'mode'
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Cpu className="h-3.5 w-3.5 shrink-0" />
+              <Cpu className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
+              <span className="hidden sm:inline font-normal text-zinc-400 dark:text-zinc-500">
+                Mode:
+              </span>
               <span>{activeAiMode.shortLabel}</span>
             </button>
 
@@ -1491,13 +1437,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   ? `Reasoning effort: ${activeEffort.name}`
                   : `Output depth: ${activeEffort.name}`
               }
-              className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 effortLevel !== 'medium' || openMenu === 'effort'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Gauge className="h-3.5 w-3.5 shrink-0" />
+              <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
+              <span className="hidden sm:inline font-normal text-zinc-400 dark:text-zinc-500">
+                Effort:
+              </span>
               <span>{activeEffort.name}</span>
             </button>
 
@@ -1508,14 +1457,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               aria-label={`Response style: ${activeStyle.name}`}
               aria-expanded={openMenu === 'style'}
-              className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              title={`Response style: ${activeStyle.name}`}
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 styleId !== 'normal' || openMenu === 'style'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Feather className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">{activeStyle.name}</span>
+              <Feather className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
+              <span>{activeStyle.name}</span>
             </button>
 
             {modelCapabilities.supportsReasoning && (
@@ -1538,20 +1488,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'Thinking enabled (click to disable)'
                     : 'Thinking disabled (click to enable)'
                 }
-                className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                   modelCapabilities.reasoningMode === 'always'
                     ? 'cursor-default bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
                     : extendedThinking
                     ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
-                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                 }`}
               >
-                <Brain className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">
+                <Brain className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span>
                   {modelCapabilities.reasoningMode === 'always' ? 'Reasoning' : 'Thinking'}
                 </span>
                 {modelCapabilities.reasoningMode === 'always' && (
-                  <Lock className="hidden h-2.5 w-2.5 opacity-70 sm:inline shrink-0" aria-hidden="true" />
+                  <Lock className="h-2.5 w-2.5 opacity-70 shrink-0" aria-hidden="true" />
                 )}
               </button>
             )}
@@ -1561,99 +1511,179 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               onClick={() =>
                 setOpenMenu((m) => (m === 'skills' ? 'none' : 'skills'))
               }
-              aria-label="Select Hermes skills"
+              aria-label="Select active skills"
               aria-expanded={openMenu === 'skills'}
-              title="Select Hermes skills"
-              className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              title="Select active skills"
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 activeSkills.length > 0 || openMenu === 'skills'
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Blocks className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">
+              <Blocks className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
+              <span>
                 {activeSkills.length > 0
                   ? `Skills (${activeSkills.length})`
                   : 'Skills'}
               </span>
             </button>
+          </div>
 
-            {onToggleWebSearch && (
+          {/* Row 2: Attachments, Tools, Model Picker, and Send */}
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-0.5">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar">
               <button
                 type="button"
-                onClick={onToggleWebSearch}
-                aria-pressed={webSearchEnabled}
+                disabled={isReadingFiles}
+                onClick={() => fileInputRef.current?.click()}
                 aria-label={
-                  webSearchEnabled
-                    ? 'Disable DuckDuckGo web search'
-                    : 'Enable free DuckDuckGo web search'
+                  modelCapabilities.supportsVision
+                    ? 'Attach PDF, Office document, text file, or image'
+                    : 'Attach PDF, Office document, or text file'
                 }
                 title={
-                  webSearchEnabled
-                    ? 'DuckDuckGo Web Search active — replies include live web sources (click to disable)'
-                    : 'Free DuckDuckGo Web Search (no API key needed)'
+                  modelCapabilities.supportsVision
+                    ? 'Attach PDF, DOCX, XLSX, PPTX, code, or image (or paste with Ctrl+V)'
+                    : 'Attach PDF, DOCX, XLSX, PPTX, or code (switch to a Vision model for images)'
                 }
-                className={`inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
-                  webSearchEnabled
-                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+              >
+                {isReadingFiles ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Paperclip className="h-4 w-4" />
+                )}
+              </button>
+
+              {modelCapabilities.supportsVision && (
+                <button
+                  type="button"
+                  disabled={isReadingFiles}
+                  onClick={() => imageInputRef.current?.click()}
+                  aria-label="Attach image for vision analysis"
+                  title="Attach image for vision analysis (or paste with Ctrl+V)"
+                  className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-950/50 dark:hover:text-sky-300 shrink-0"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                </button>
+              )}
+
+              {isVoiceSupported && (
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={toggleVoiceInput}
+                  aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+                  aria-pressed={isListening}
+                  title={isListening ? 'Stop voice input' : 'Voice input (speech to text)'}
+                  className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 shrink-0 ${
+                    isListening
+                      ? 'bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-950'
+                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  {isListening ? (
+                    <MicOff className="h-4 w-4" />
+                  ) : (
+                    <Mic className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
+              {onToggleWebSearch && (
+                <button
+                  type="button"
+                  onClick={onToggleWebSearch}
+                  aria-pressed={webSearchEnabled}
+                  aria-label={
+                    webSearchEnabled
+                      ? 'Disable DuckDuckGo web search'
+                      : 'Enable free DuckDuckGo web search'
+                  }
+                  title={
+                    webSearchEnabled
+                      ? 'DuckDuckGo Web Search active — replies include live web sources (click to disable)'
+                      : 'Free DuckDuckGo Web Search (no API key needed)'
+                  }
+                  className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                    webSearchEnabled
+                      ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Web
+                    {webSearchEnabled && <span className="hidden sm:inline"> · DDG</span>}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenMenu((m) => (m === 'params' ? 'none' : 'params'))
+                }
+                aria-label="Adjust model parameters"
+                aria-expanded={openMenu === 'params'}
+                title="Adjust model parameters"
+                className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 shrink-0 ${
+                  openMenu === 'params'
+                    ? 'bg-zinc-100 text-emerald-600 dark:bg-zinc-800 dark:text-emerald-400'
                     : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                 }`}
               >
-                <Globe className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  {webSearchEnabled ? 'Web · DDG' : 'Web'}
-                </span>
+                <SlidersHorizontal className="h-4 w-4" />
               </button>
-            )}
-          </div>
+            </div>
 
-          {/* Right Controls: Model Picker Popover + Send/Stop */}
-          <div className="flex w-full items-center justify-between gap-1.5 sm:w-auto sm:justify-end shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                setOpenMenu((m) => (m === 'model' ? 'none' : 'model'))
-              }
-              aria-label="Select NVIDIA NIM model"
-              aria-expanded={openMenu === 'model'}
-              className="inline-flex h-8 max-w-[215px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
-            >
-              {modelCapabilities.supportsReasoning && (
-                <Brain
-                  className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              {modelCapabilities.supportsVision && (
-                <Eye
-                  className="h-3 w-3 text-sky-600 dark:text-sky-400 shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="truncate">{activeModel?.name || modelId}</span>
-              <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-            </button>
-
-            {isGenerating ? (
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={onStop}
-                aria-label="Stop generating"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300 shrink-0"
+                onClick={() =>
+                  setOpenMenu((m) => (m === 'model' ? 'none' : 'model'))
+                }
+                aria-label="Select AI model"
+                aria-expanded={openMenu === 'model'}
+                className="inline-flex h-7 sm:h-8 min-w-0 max-w-[124px] sm:max-w-[225px] items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11px] sm:text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                {modelCapabilities.supportsReasoning && (
+                  <Brain
+                    className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                {modelCapabilities.supportsVision && (
+                  <Eye
+                    className="h-3 w-3 text-sky-600 dark:text-sky-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="truncate">{activeModel?.name || modelId}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={!canSend}
-                aria-label="Send message"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 shrink-0"
-              >
-                <ArrowUp className="h-4 w-4" />
-              </button>
-            )}
+
+              {isGenerating ? (
+                <button
+                  type="button"
+                  onClick={onStop}
+                  aria-label="Stop generating"
+                  className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-900 text-white transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300 shrink-0"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={!canSend}
+                  aria-label="Send message"
+                  className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-emerald-600 text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 shrink-0"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

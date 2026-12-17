@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -13,6 +14,8 @@ import {
   Loader2,
   Pencil,
   RotateCcw,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
 import { NVIDIA_MODELS } from '../data/models';
 import type { ArtifactItem, ChatMessage, NvidiaModel } from '../types/chat';
@@ -34,6 +37,8 @@ interface MessageItemProps {
   isLastAssistant: boolean;
   onCopy: (text: string) => void;
   onRegenerate: () => void;
+  onRetryFaster?: () => void;
+  onContinueFromThought?: () => void;
   onSwitchVariant: (messageId: string, nextIndex: number) => void;
   onEditUserMessage: (messageId: string, newText: string) => void;
   onOpenArtifact: (artifact: ArtifactItem) => void;
@@ -47,6 +52,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   isLastAssistant,
   onCopy,
   onRegenerate,
+  onRetryFaster,
+  onContinueFromThought,
   onSwitchVariant,
   onEditUserMessage,
   onOpenArtifact,
@@ -70,7 +77,22 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const parsedThink = useMemo(() => parseThinkTags(message.content), [message.content]);
   const combinedReasoning = message.reasoning || parsedThink.reasoning;
-  const answerContent = parsedThink.answer;
+  const answerContent = message.isError ? '' : parsedThink.answer;
+  const displayError = message.streamError || (message.isError ? message.content : '');
+  const hasTimeoutOrStreamError = Boolean(
+    displayError && /timed?\s*out|timeout|stream/i.test(displayError)
+  );
+  const canContinueFromThought = Boolean(
+    onContinueFromThought &&
+      (combinedReasoning.trim() || (!message.isError && answerContent.trim()))
+  );
+  const reasoningWordCount = useMemo(
+    () =>
+      combinedReasoning.trim()
+        ? combinedReasoning.trim().split(/\s+/).length
+        : 0,
+    [combinedReasoning]
+  );
 
   const artifacts = useMemo(
     () =>
@@ -117,8 +139,12 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   if (message.role === 'user') {
     return (
-      <div className="group flex justify-end">
-        <div className="max-w-[85%] sm:max-w-[78%]">
+      <div className="group flex min-w-0 justify-end">
+        <div
+          className={`min-w-0 ${
+            isEditing ? 'w-full max-w-[94%] sm:max-w-[78%]' : 'max-w-[88%] sm:max-w-[78%]'
+          }`}
+        >
           {isEditing ? (
             <div className="rounded-2xl border border-zinc-300 bg-white p-3 dark:border-zinc-700 dark:bg-[#1D2024]">
               <textarea
@@ -126,7 +152,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
                 aria-label="Edit message"
-                className="w-full min-w-[260px] resize-y bg-transparent text-[15px] leading-relaxed text-zinc-900 focus:outline-none dark:text-zinc-100"
+                className="w-full resize-y bg-transparent text-[15px] leading-relaxed text-zinc-900 focus:outline-none dark:text-zinc-100"
               />
               <div className="mt-2 flex justify-end gap-2">
                 <button
@@ -196,10 +222,12 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   </div>
                 )}
                 {message.content && (
-                  <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] break-words">
+                    {message.content}
+                  </p>
                 )}
               </div>
-              <div className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <div className="flex justify-end opacity-75 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
                 <button
                   type="button"
                   onClick={() => {
@@ -221,9 +249,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   }
 
   return (
-    <article className="group space-y-3">
+    <article className="group min-w-0 w-full space-y-3">
       {/* Assistant header label */}
-      <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
         <span className="font-serif text-sm font-medium text-zinc-900 dark:text-zinc-100">
           Nuvra
         </span>
@@ -344,23 +372,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               </span>
             </span>
             <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-              {combinedReasoning.split(/\s+/).length} words
+              {reasoningWordCount} words
             </span>
           </button>
           {thinkingOpen && (
-            <div className="border-t border-zinc-200/80 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap dark:border-zinc-800 dark:text-zinc-400">
+            <div className="max-h-96 overflow-y-auto border-t border-zinc-200/80 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-zinc-800 dark:text-zinc-400">
               {combinedReasoning}
             </div>
           )}
         </div>
       )}
 
-      {/* Error State or Markdown Response */}
-      {message.isError ? (
-        <div className="rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-          {message.content}
-        </div>
-      ) : answerContent ? (
+      {/* Markdown Response (including partial content preserved before stream error) */}
+      {!message.isError && answerContent ? (
         <MarkdownRenderer
           content={answerContent}
           artifacts={artifacts}
@@ -368,11 +392,57 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           theme={theme}
           onOpenArtifact={onOpenArtifact}
         />
-      ) : isStreaming ? (
+      ) : isStreaming && !displayError ? (
         <div className="py-1 text-sm text-zinc-500 dark:text-zinc-400">
           Generating response…
         </div>
       ) : null}
+
+      {/* Error / Partial Timeout Banner with Recovery Controls */}
+      {displayError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50/75 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-200"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-medium [overflow-wrap:anywhere]">{displayError}</p>
+              {hasTimeoutOrStreamError && (
+                <p className="text-xs leading-relaxed text-red-700/90 dark:text-red-300/90">
+                  {combinedReasoning.trim()
+                    ? 'The model spent too long thinking and hit the proxy timeout, but your partial reasoning is preserved above.'
+                    : 'The AI provider took too long before completing the response. Try lowering Effort or disabling Thinking for faster replies.'}
+                </p>
+              )}
+              {isLastAssistant && !isStreaming && (canContinueFromThought || onRetryFaster) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                  {canContinueFromThought && (
+                    <button
+                      type="button"
+                      onClick={onContinueFromThought}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span>Finish answer from thinking</span>
+                    </button>
+                  )}
+                  {onRetryFaster && (
+                    <button
+                      type="button"
+                      onClick={onRetryFaster}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-red-900/60 dark:bg-[#1A1D21] dark:text-zinc-100 dark:hover:bg-zinc-800"
+                    >
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span>Retry faster</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Artifact Launcher Cards (only for non-previewable code blocks; previewable ones render inline above) */}
       {!isStreaming && artifacts.some((a) => !a.previewable) && (
@@ -404,8 +474,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       )}
 
       {/* Assistant Actions + Variant Navigator */}
-      {!isStreaming && answerContent && (
-        <div className="flex items-center gap-1 pt-0.5">
+      {!isStreaming && (answerContent || displayError || variantCount > 1) && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
           {variantCount > 1 && (
             <div className="mr-1 flex items-center gap-0.5 text-xs text-zinc-500 dark:text-zinc-400">
               <button
@@ -432,49 +502,53 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleCopyClick}
-            aria-label="Copy response"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            {copied ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                <span>Copy</span>
-              </>
-            )}
-          </button>
+          {answerContent && (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyClick}
+                aria-label="Copy response"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
 
-          <ExportMenu
-            formats={exportFormats}
-            direction="up"
-            align="left"
-            ariaLabel="Export this response as PDF, Word, Excel, or PowerPoint"
-            getPayload={() => {
-              const primaryDoc =
-                artifacts.length === 1 &&
-                ['document', 'markdown', 'md', 'slides', 'slide', 'csv'].includes(
-                  artifacts[0].language
-                )
-                  ? artifacts[0]
-                  : null;
-              return {
-                title: primaryDoc ? primaryDoc.title : exportTitle,
-                subtitle: modelLabel
-                  ? `Generated by ${modelLabel} · Nuvra Studio`
-                  : 'Nuvra Studio',
-                markdown: primaryDoc ? primaryDoc.content : answerContent,
-                rawContent: primaryDoc ? primaryDoc.content : undefined,
-                rawLanguage: primaryDoc ? primaryDoc.language : undefined,
-              };
-            }}
-          />
+              <ExportMenu
+                formats={exportFormats}
+                direction="up"
+                align="left"
+                ariaLabel="Export this response as PDF, Word, Excel, or PowerPoint"
+                getPayload={() => {
+                  const primaryDoc =
+                    artifacts.length === 1 &&
+                    ['document', 'markdown', 'md', 'slides', 'slide', 'csv'].includes(
+                      artifacts[0].language
+                    )
+                      ? artifacts[0]
+                      : null;
+                  return {
+                    title: primaryDoc ? primaryDoc.title : exportTitle,
+                    subtitle: modelLabel
+                      ? `Generated by ${modelLabel} · Nuvra Studio`
+                      : 'Nuvra Studio',
+                    markdown: primaryDoc ? primaryDoc.content : answerContent,
+                    rawContent: primaryDoc ? primaryDoc.content : undefined,
+                    rawLanguage: primaryDoc ? primaryDoc.language : undefined,
+                  };
+                }}
+              />
+            </>
+          )}
 
           {isLastAssistant && (
             <button

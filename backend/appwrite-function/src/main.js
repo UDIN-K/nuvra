@@ -3,7 +3,7 @@
 //   NVIDIA_API_KEY       = nvapi-xxxxxxxxxxxxxxxx (Required unless UPSTREAM_API_KEY is set)
 //   UPSTREAM_API_KEY     = optional alternative upstream API key (fallback to NVIDIA_API_KEY)
 //   UPSTREAM_BASE_URL    = optional https://.../v1 endpoint (default: https://integrate.api.nvidia.com/v1)
-//   UPSTREAM_TIMEOUT_MS  = optional upstream timeout in ms, clamped 5000..120000 (default: 55000)
+//   UPSTREAM_TIMEOUT_MS  = optional upstream idle/first-byte timeout in ms, clamped 5000..600000 (default: 90000)
 //   ALLOWED_ORIGIN       = https://yourdomain.com (Comma-separated origins; avoid * in production)
 //   PROXY_SECRET         = optional shared secret expected in X-Proxy-Secret header
 //   ALLOW_LOCAL_UPSTREAM = set to "true" only when routing to a trusted local OpenAI-compatible server
@@ -45,9 +45,9 @@ function getEnv(key) {
 const DEFAULT_UPSTREAM_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const DEFAULT_MODEL = 'meta/llama-3.3-70b-instruct';
 const MODELS_TIMEOUT_MS = 15_000;
-const DEFAULT_CHAT_TIMEOUT_MS = 55_000;
+const DEFAULT_CHAT_TIMEOUT_MS = 90_000;
 const MIN_TIMEOUT_MS = 5_000;
-const MAX_TIMEOUT_MS = 120_000;
+const MAX_TIMEOUT_MS = 600_000;
 const MAX_MESSAGES = 100;
 const MAX_TEXT_LENGTH = 400_000;
 const MAX_CONTENT_PARTS = 20;
@@ -576,9 +576,23 @@ function resolveChatTimeoutMs() {
   return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.floor(raw)));
 }
 
+function originMatchesPattern(requestOrigin, pattern) {
+  const cleanPattern = String(pattern || '').trim().replace(/\/+$/, '');
+  const cleanOrigin = String(requestOrigin || '').trim().replace(/\/+$/, '');
+  if (!cleanPattern || !cleanOrigin) return false;
+  if (cleanPattern === '*' || cleanPattern.toLowerCase() === cleanOrigin.toLowerCase()) {
+    return true;
+  }
+  if (!cleanPattern.includes('*')) return false;
+  const escaped = cleanPattern
+    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '[^/]+');
+  return new RegExp(`^${escaped}$`, 'i').test(cleanOrigin);
+}
+
 function resolveCorsHeaders(req) {
   const rawAllowed = getEnv('ALLOWED_ORIGIN');
-  const requestOrigin = getHeader(req.headers, 'origin');
+  const requestOrigin = getHeader(req.headers, 'origin').trim().replace(/\/+$/, '');
 
   let allowOrigin = '';
   if (!rawAllowed || rawAllowed === '*') {
@@ -586,9 +600,9 @@ function resolveCorsHeaders(req) {
   } else {
     const list = rawAllowed
       .split(',')
-      .map((item) => item.trim())
+      .map((item) => item.trim().replace(/\/+$/, ''))
       .filter(Boolean);
-    if (requestOrigin && list.includes(requestOrigin)) {
+    if (requestOrigin && list.some((pattern) => originMatchesPattern(requestOrigin, pattern))) {
       allowOrigin = requestOrigin;
     } else if (list.length > 0) {
       allowOrigin = list[0];
@@ -773,13 +787,45 @@ function isTimeoutError(err) {
   return err.name === 'TimeoutError' || err.name === 'AbortError' || err.code === 23;
 }
 
-async function* forwardTextStream(body, onError) {
+function createIdleAbortWatchdog(timeoutMs) {
+  const controller = new AbortController();
+  let timer = null;
+  let cleared = false;
+
+  const touch = () => {
+    if (cleared) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!cleared) {
+        const timeoutErr = new Error(`Upstream AI idle timeout after ${timeoutMs}ms`);
+        timeoutErr.name = 'TimeoutError';
+        controller.abort(timeoutErr);
+      }
+    }, timeoutMs);
+  };
+
+  const clear = () => {
+    cleared = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  touch();
+  return { signal: controller.signal, touch, clear };
+}
+
+async function* forwardTextStream(body, options = {}) {
+  const { onError, onChunk, onFinish, idleTimeoutMs = DEFAULT_CHAT_TIMEOUT_MS } =
+    typeof options === 'function' ? { onError: options } : options;
   const reader = body.getReader();
   const decoder = new TextDecoder();
   try {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (typeof onChunk === 'function') onChunk();
       const chunk = decoder.decode(value, { stream: true });
       if (chunk) yield chunk;
     }
@@ -787,11 +833,13 @@ async function* forwardTextStream(body, onError) {
     if (tail) yield tail;
   } catch (err) {
     if (typeof onError === 'function') onError(err);
+    const secs = Math.max(1, Math.round(idleTimeoutMs / 1000));
     const msg = isTimeoutError(err)
-      ? 'Upstream AI provider timed out while streaming.'
+      ? `Upstream AI provider timed out while streaming (no data for ${secs}s). Try shorter reasoning or retry.`
       : 'Stream interrupted by upstream AI provider.';
     yield `data: ${JSON.stringify({ error: { message: msg } })}\n\n`;
   } finally {
+    if (typeof onFinish === 'function') onFinish();
     try {
       reader.releaseLock();
     } catch {
@@ -998,7 +1046,7 @@ export default async ({ req, res, log, error }) => {
     max_tokens: maxTokens,
     stream: canStream,
   };
-  const sendUpstreamChat = (bodyObj, apiKey) =>
+  const sendUpstreamChat = (bodyObj, apiKey, signal) =>
     fetch(`${upstream.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -1009,18 +1057,22 @@ export default async ({ req, res, log, error }) => {
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(chatTimeoutMs),
+      signal,
     });
 
+  let streamHandedOff = false;
+  const watchdog = createIdleAbortWatchdog(chatTimeoutMs);
   try {
     let upstreamRes = null;
     for (let i = 0; i < effectiveKeys.length; i += 1) {
       const activeKey = effectiveKeys[i];
+      watchdog.touch();
       upstreamRes = await sendUpstreamChat(
         reasoningOptions.hasExtras
           ? { ...baseRequestBody, ...reasoningOptions.extras }
           : baseRequestBody,
-        activeKey
+        activeKey,
+        watchdog.signal
       );
 
       if (!upstreamRes.ok) {
@@ -1045,7 +1097,8 @@ export default async ({ req, res, log, error }) => {
           UNSUPPORTED_REASONING_PARAM_RE.test(errMsg)
         ) {
           log(`Upstream rejected optional reasoning params for ${rawModel}; retrying without them.`);
-          upstreamRes = await sendUpstreamChat(baseRequestBody, activeKey);
+          watchdog.touch();
+          upstreamRes = await sendUpstreamChat(baseRequestBody, activeKey, watchdog.signal);
           if (!upstreamRes.ok) {
             const retryParsed = await readUpstreamJsonSafe(upstreamRes);
             log(`Upstream AI retry returned HTTP ${upstreamRes.status}`);
@@ -1077,10 +1130,15 @@ export default async ({ req, res, log, error }) => {
 
     const contentType = upstreamRes.headers.get('content-type') || '';
     if (canStream && upstreamRes.body && contentType.includes('text/event-stream')) {
+      watchdog.touch();
+      streamHandedOff = true;
       return res.sendStream(
-        forwardTextStream(upstreamRes.body, (err) =>
-          error(err?.message || 'Upstream stream error')
-        ),
+        forwardTextStream(upstreamRes.body, {
+          idleTimeoutMs: chatTimeoutMs,
+          onChunk: watchdog.touch,
+          onFinish: watchdog.clear,
+          onError: (err) => error(err?.message || 'Upstream stream error'),
+        }),
         200,
         {
           ...corsHeaders,
@@ -1102,10 +1160,10 @@ export default async ({ req, res, log, error }) => {
 
     return res.json(data, 200, corsHeaders);
   } catch (err) {
-    if (isTimeoutError(err)) {
+    if (isTimeoutError(err) || isTimeoutError(watchdog.signal.reason)) {
       error(`Upstream chat request timed out after ${chatTimeoutMs}ms`);
       return res.json(
-        { error: 'Upstream AI provider timed out. Try again or shorten the prompt.' },
+        { error: 'Upstream AI provider timed out. Try again, lower effort, or disable Thinking.' },
         504,
         corsHeaders
       );
@@ -1116,5 +1174,9 @@ export default async ({ req, res, log, error }) => {
       502,
       corsHeaders
     );
+  } finally {
+    if (!streamHandedOff) {
+      watchdog.clear();
+    }
   }
 };

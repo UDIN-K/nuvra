@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Database,
   Eye,
   EyeOff,
   KeyRound,
@@ -11,11 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  loginDemoAccount,
   loginUser,
   registerUser,
-  testCpanelHealth,
-  validateCpanelConfig,
   validateLoginInput,
   validateRegisterInput,
   type AuthValidationErrors,
@@ -26,7 +22,6 @@ interface AuthModalProps {
   isOpen: boolean;
   initialMode?: 'login' | 'register';
   syncConfig: CpanelSyncConfig;
-  onUpdateSyncConfig: (config: CpanelSyncConfig) => void;
   onAuthSuccess: (session: AuthSession) => void;
   onClose: () => void;
 }
@@ -35,7 +30,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   initialMode = 'login',
   syncConfig,
-  onUpdateSyncConfig,
   onAuthSuccess,
   onClose,
 }) => {
@@ -50,25 +44,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [forgotNotice, setForgotNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [showEndpointPanel, setShowEndpointPanel] = useState(false);
-  const [draftSync, setDraftSync] = useState<CpanelSyncConfig>(syncConfig);
-  const [healthStatus, setHealthStatus] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-  const [isTestingHealth, setIsTestingHealth] = useState(false);
-
   useEffect(() => {
     if (isOpen) {
       setView(initialMode);
       setErrors({});
       setFormError('');
       setForgotNotice('');
-      setDraftSync(syncConfig);
-      setHealthStatus(null);
       setShowPassword(false);
     }
-  }, [isOpen, initialMode, syncConfig]);
+  }, [isOpen, initialMode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -80,24 +64,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
-
-  const handleSaveEndpoint = (next: CpanelSyncConfig) => {
-    setDraftSync(next);
-    setHealthStatus(null);
-    if (next.mode === 'local-fallback' || validateCpanelConfig(next).valid) {
-      onUpdateSyncConfig(next);
-    }
-  };
-
-  const handleTestHealth = async () => {
-    setIsTestingHealth(true);
-    const res = await testCpanelHealth(draftSync);
-    setHealthStatus(res);
-    if (res.ok) {
-      onUpdateSyncConfig(draftSync);
-    }
-    setIsTestingHealth(false);
-  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,21 +125,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrors({});
     if (syncConfig.mode === 'cpanel-api') {
       setForgotNotice(
-        `Password reset link requests will be routed to ${syncConfig.apiBaseUrl}/auth/forgot-password once your cPanel mail handler is connected.`
+        'Password reset requests will be sent to your account server once email delivery is connected.'
       );
     } else {
       setForgotNotice(
-        `Local preview accounts store credentials in this browser only. You can create a fresh account or use Demo Sign-In below.`
+        'Accounts created on this device are stored in your browser. You can create a new account anytime or continue without signing in.'
       );
     }
-  };
-
-  const handleDemoSignIn = async () => {
-    setIsSubmitting(true);
-    const session = await loginDemoAccount();
-    setIsSubmitting(false);
-    onAuthSuccess(session);
-    onClose();
   };
 
   return (
@@ -192,15 +150,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className="font-serif text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-50"
             >
               {view === 'login'
-                ? 'Sign in to Nuvra'
+                ? 'Welcome back'
                 : view === 'register'
                 ? 'Create your account'
                 : 'Reset password'}
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              {syncConfig.mode === 'cpanel-api'
-                ? 'Connected to cPanel database API'
-                : 'Local preview auth · Ready for cPanel API'}
+              {view === 'forgot'
+                ? 'Recover access to your Nuvra account'
+                : syncConfig.mode === 'cpanel-api'
+                ? 'Sign in to keep your chats synced across devices'
+                : 'Keep your chats and preferences organized on this browser'}
             </p>
           </div>
           <button
@@ -531,7 +491,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {view === 'forgot' && (
             <form onSubmit={handleForgotSubmit} noValidate className="space-y-4">
               <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Enter your registered email address to request a password reset from your cPanel backend or check local preview status.
+                Enter the email address linked to your account to see available recovery steps.
               </p>
               <div>
                 <label
@@ -566,123 +526,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </form>
           )}
 
-          {/* Quick Demo & cPanel Backend Toggle */}
-          <div className="mt-5 space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleDemoSignIn}
-                disabled={isSubmitting}
-                className="flex-1 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-              >
-                Demo sign-in
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl px-3 py-2 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 whitespace-nowrap"
-              >
-                Continue as guest
-              </button>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                aria-expanded={showEndpointPanel}
-                onClick={() => setShowEndpointPanel((o) => !o)}
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-              >
-                <Database className="h-3 w-3" />
-                <span>
-                  {showEndpointPanel
-                    ? 'Hide cPanel API endpoint settings'
-                    : 'Configure cPanel database API endpoint'}
-                </span>
-              </button>
-
-              {showEndpointPanel && (
-                <div className="mt-2.5 space-y-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/60">
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSaveEndpoint({
-                          ...draftSync,
-                          mode: 'local-fallback',
-                        })
-                      }
-                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                        draftSync.mode === 'local-fallback'
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/30 dark:text-emerald-300'
-                          : 'border-zinc-200 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
-                      }`}
-                    >
-                      Local fallback
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSaveEndpoint({ ...draftSync, mode: 'cpanel-api' })
-                      }
-                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                        draftSync.mode === 'cpanel-api'
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/30 dark:text-emerald-300'
-                          : 'border-zinc-200 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
-                      }`}
-                    >
-                      cPanel REST API
-                    </button>
-                  </div>
-
-                  {draftSync.mode === 'cpanel-api' && (
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="auth-cpanel-url"
-                        className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
-                      >
-                        cPanel API Base URL
-                      </label>
-                      <div className="flex gap-1.5">
-                        <input
-                          id="auth-cpanel-url"
-                          type="text"
-                          value={draftSync.apiBaseUrl}
-                          onChange={(e) =>
-                            handleSaveEndpoint({
-                              ...draftSync,
-                              apiBaseUrl: e.target.value,
-                            })
-                          }
-                          placeholder="https://domain.com/api"
-                          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleTestHealth}
-                          disabled={isTestingHealth}
-                          className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 whitespace-nowrap shrink-0"
-                        >
-                          {isTestingHealth ? 'Checking…' : 'Test'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {healthStatus && (
-                    <p
-                      className={`text-[11px] ${
-                        healthStatus.ok
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {healthStatus.message}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+          {/* Guest option */}
+          <div className="mt-5 border-t border-zinc-200 pt-4 text-center dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              Continue without signing in
+            </button>
           </div>
         </div>
       </div>

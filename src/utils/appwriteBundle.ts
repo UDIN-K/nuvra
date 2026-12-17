@@ -166,9 +166,9 @@ export function validateAppwriteBundleOptions(
   if (
     !Number.isFinite(opts.timeoutMs) ||
     opts.timeoutMs < 5000 ||
-    opts.timeoutMs > 120000
+    opts.timeoutMs > 600000
   ) {
-    errors.timeoutMs = 'Timeout must be between 5000 ms and 120000 ms.';
+    errors.timeoutMs = 'Timeout must be between 5000 ms and 600000 ms.';
   }
 
   return {
@@ -190,8 +190,8 @@ export function generateProxySecret(byteLength = 24): string {
 }
 
 function clampTimeoutMs(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 55000;
-  return Math.min(120000, Math.max(5000, Math.floor(value)));
+  if (!Number.isFinite(value) || value <= 0) return 90000;
+  return Math.min(600000, Math.max(5000, Math.floor(value)));
 }
 
 function formatEnvLine(key: string, value: string): string {

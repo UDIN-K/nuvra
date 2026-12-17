@@ -8,6 +8,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
   html {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -32,6 +38,15 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgba(113, 113, 122, 0.45);
   }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

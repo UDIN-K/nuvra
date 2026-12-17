@@ -46,7 +46,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
-    <div className="space-y-3.5 text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200">
+    <div className="min-w-0 w-full space-y-3.5 text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200">
       {blocks.map((block, idx) => {
         if (block.type === 'heading') {
           const sizeClass =
@@ -56,7 +56,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               ? 'text-lg font-semibold tracking-tight mt-4 mb-1.5'
               : 'text-base font-semibold mt-3 mb-1';
           return (
-            <div key={idx} className={`${sizeClass} text-zinc-950 dark:text-zinc-50`}>
+            <div key={idx} className={`${sizeClass} [overflow-wrap:anywhere] break-words text-zinc-950 dark:text-zinc-50`}>
               {renderInline(block.text)}
             </div>
           );
@@ -64,7 +64,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
         if (block.type === 'paragraph') {
           return (
-            <p key={idx} className="whitespace-pre-wrap break-words">
+            <p key={idx} className="whitespace-pre-wrap [overflow-wrap:anywhere] break-words">
               {renderInline(block.text)}
             </p>
           );
@@ -74,7 +74,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <blockquote
               key={idx}
-              className="rounded-xl border border-zinc-200/90 bg-zinc-100/70 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
+              className="rounded-xl border border-zinc-200/90 bg-zinc-100/70 px-4 py-3 text-sm [overflow-wrap:anywhere] break-words text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
             >
               {renderInline(block.text)}
             </blockquote>
@@ -98,7 +98,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <ul key={idx} className="list-disc space-y-1.5 pl-5">
               {block.items.map((item, itemIdx) => (
-                <li key={itemIdx} className="break-words">
+                <li key={itemIdx} className="[overflow-wrap:anywhere] break-words">
                   {renderInline(item)}
                 </li>
               ))}
@@ -110,7 +110,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <ol key={idx} className="list-decimal space-y-1.5 pl-5">
               {block.items.map((item, itemIdx) => (
-                <li key={itemIdx} className="break-words">
+                <li key={itemIdx} className="[overflow-wrap:anywhere] break-words">
                   {renderInline(item)}
                 </li>
               ))}
@@ -122,7 +122,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <div
               key={idx}
-              className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800"
+              className="max-w-full overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800"
             >
               <table className="w-full border-collapse text-left text-sm">
                 <thead className="bg-zinc-100/80 dark:bg-zinc-900/80">
@@ -248,7 +248,7 @@ const InlineArtifactCard: React.FC<InlineArtifactCardProps> = ({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs dark:border-zinc-800 dark:bg-[#16181B]">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs dark:border-zinc-800 dark:bg-[#16181B]">
       {/* Artifact Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/90 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/80">
         <div className="flex min-w-0 items-center gap-2">
@@ -411,7 +411,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 text-zinc-100 dark:border-zinc-800">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 text-zinc-100 dark:border-zinc-800">
       <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/90 px-3.5 py-2 text-xs text-zinc-400">
         <span className="font-mono lowercase">{language || 'text'}</span>
         <div className="flex items-center gap-2">
@@ -460,7 +460,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded-md bg-zinc-200/75 px-1.5 py-0.5 font-mono text-[13px] text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+          className="[overflow-wrap:anywhere] break-words rounded-md bg-zinc-200/75 px-1.5 py-0.5 font-mono text-[13px] text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
         >
           {tok.text}
         </code>
@@ -503,7 +503,7 @@ function renderInline(text: string): React.ReactNode[] {
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-emerald-700 underline decoration-emerald-700/40 underline-offset-2 hover:decoration-emerald-700 dark:text-emerald-400 dark:decoration-emerald-400/40"
+          className="[overflow-wrap:anywhere] break-words font-medium text-emerald-700 underline decoration-emerald-700/40 underline-offset-2 hover:decoration-emerald-700 dark:text-emerald-400 dark:decoration-emerald-400/40"
         >
           {tok.label}
         </a>

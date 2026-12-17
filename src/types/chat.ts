@@ -1,4 +1,4 @@
-export type AppwriteConnectionMode = 'preview' | 'function-url' | 'appwrite-sdk';
+export type AppwriteConnectionMode = 'function-url' | 'appwrite-sdk';
 
 export interface AppwriteConfig {
   mode: AppwriteConnectionMode;
@@ -135,6 +135,7 @@ export interface MessageVariant {
   modelId?: string;
   durationMs?: number;
   isError?: boolean;
+  streamError?: string;
   webSearchQuery?: string;
   webSearchResults?: WebSearchResult[];
   webSearchWarning?: string;
@@ -151,6 +152,7 @@ export interface ChatMessage {
   durationMs?: number;
   sourceMode?: AppwriteConnectionMode;
   isError?: boolean;
+  streamError?: string;
   webSearchQuery?: string;
   webSearchResults?: WebSearchResult[];
   webSearchWarning?: string;

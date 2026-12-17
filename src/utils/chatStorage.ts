@@ -139,19 +139,18 @@ export function exportConversationToMarkdown(conversation: Conversation): string
   return lines.join('\n');
 }
 
+export const DEFAULT_APPWRITE_FUNCTION_URL = 'https://api-nuvra.appwrite.network/';
+
 export function getDefaultAppwriteConfig(): AppwriteConfig {
   const env = (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env) || {};
-  const functionUrl = env.VITE_APPWRITE_FUNCTION_URL?.trim() || '';
+  const envFunctionUrl = env.VITE_APPWRITE_FUNCTION_URL?.trim() || '';
   const endpoint = env.VITE_APPWRITE_ENDPOINT?.trim() || 'https://cloud.appwrite.io/v1';
   const projectId = env.VITE_APPWRITE_PROJECT_ID?.trim() || '';
   const functionId = env.VITE_APPWRITE_FUNCTION_ID?.trim() || '';
 
-  let mode: AppwriteConfig['mode'] = 'preview';
-  if (functionUrl) {
-    mode = 'function-url';
-  } else if (projectId && functionId) {
-    mode = 'appwrite-sdk';
-  }
+  const useSdkFromEnv = Boolean(!envFunctionUrl && projectId && functionId);
+  const mode: AppwriteConfig['mode'] = useSdkFromEnv ? 'appwrite-sdk' : 'function-url';
+  const functionUrl = envFunctionUrl || DEFAULT_APPWRITE_FUNCTION_URL;
 
   return {
     mode,
@@ -294,17 +293,24 @@ export function saveConversations(
 }
 
 export function loadAppwriteConfig(): AppwriteConfig {
+  const defaults = getDefaultAppwriteConfig();
   try {
     const raw = localStorage.getItem(APPWRITE_CONFIG_STORAGE_KEY);
-    if (!raw) return getDefaultAppwriteConfig();
-    const parsed = JSON.parse(raw) as Partial<AppwriteConfig>;
-    const { proxySecret: _discarded, ...safeParsed } = parsed;
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AppwriteConfig> & { mode?: string };
+    const { proxySecret: _discarded, mode: rawMode, functionUrl: rawUrl, ...safeParsed } = parsed;
+    const validMode: AppwriteConfig['mode'] =
+      rawMode === 'appwrite-sdk' ? 'appwrite-sdk' : 'function-url';
+    const functionUrl =
+      typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : defaults.functionUrl;
     return {
-      ...getDefaultAppwriteConfig(),
+      ...defaults,
       ...safeParsed,
+      mode: validMode,
+      functionUrl,
     };
   } catch {
-    return getDefaultAppwriteConfig();
+    return defaults;
   }
 }
 
@@ -452,11 +458,14 @@ export function saveCustomSkills(skills: HermesSkill[]): void {
   }
 }
 
-export function getDefaultCpanelSyncConfig(): CpanelSyncConfig {
+export function getDefaultCpanelSyncConfig(
+  envOverride?: Record<string, string | undefined>
+): CpanelSyncConfig {
   const env =
-    (typeof import.meta !== 'undefined' &&
-      (import.meta as unknown as { env?: Record<string, string> }).env) ||
-    {};
+    envOverride ??
+    ((typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env) ||
+      {});
   const apiBaseUrl = env.VITE_CPANEL_API_URL?.trim() || '';
   return {
     mode: apiBaseUrl ? 'cpanel-api' : 'local-fallback',
@@ -465,17 +474,34 @@ export function getDefaultCpanelSyncConfig(): CpanelSyncConfig {
   };
 }
 
-export function loadCpanelSyncConfig(): CpanelSyncConfig {
+export function loadCpanelSyncConfig(
+  envOverride?: Record<string, string | undefined>
+): CpanelSyncConfig {
+  const defaults = getDefaultCpanelSyncConfig(envOverride);
   try {
     const raw = localStorage.getItem(CPANEL_SYNC_CONFIG_STORAGE_KEY);
-    if (!raw) return getDefaultCpanelSyncConfig();
-    const parsed = JSON.parse(raw) as Partial<CpanelSyncConfig>;
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<CpanelSyncConfig> & { mode?: string };
+    const validMode: CpanelSyncConfig['mode'] =
+      parsed.mode === 'cpanel-api' || parsed.mode === 'local-fallback'
+        ? parsed.mode
+        : defaults.mode;
+    const parsedUrl =
+      typeof parsed.apiBaseUrl === 'string' ? parsed.apiBaseUrl.trim() : '';
+    const apiBaseUrl =
+      validMode === 'cpanel-api' ? parsedUrl || defaults.apiBaseUrl : parsedUrl;
+    const resolvedMode: CpanelSyncConfig['mode'] =
+      validMode === 'cpanel-api' && !apiBaseUrl ? 'local-fallback' : validMode;
+
     return {
-      ...getDefaultCpanelSyncConfig(),
-      ...parsed,
+      mode: resolvedMode,
+      apiBaseUrl,
+      autoSync: typeof parsed.autoSync === 'boolean' ? parsed.autoSync : defaults.autoSync,
+      lastSyncedAt:
+        typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : undefined,
     };
   } catch {
-    return getDefaultCpanelSyncConfig();
+    return defaults;
   }
 }
 
@@ -485,6 +511,17 @@ export function saveCpanelSyncConfig(config: CpanelSyncConfig): void {
   } catch {
     // Ignore storage quota errors cleanly
   }
+}
+
+export function resetCpanelSyncConfig(
+  envOverride?: Record<string, string | undefined>
+): CpanelSyncConfig {
+  try {
+    localStorage.removeItem(CPANEL_SYNC_CONFIG_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors cleanly
+  }
+  return getDefaultCpanelSyncConfig(envOverride);
 }
 
 export function loadAuthSession(): AuthSession | null {

@@ -41,6 +41,17 @@ const BASE_OPTS: AppwriteBundleOptions = {
 
 test('validateAppwriteBundleOptions validates required IDs and URLs', () => {
   assert.equal(validateAppwriteBundleOptions(BASE_OPTS).valid, true);
+  assert.equal(
+    validateAppwriteBundleOptions({ ...BASE_OPTS, timeoutMs: 300000 }).valid,
+    true
+  );
+
+  const overMax = validateAppwriteBundleOptions({
+    ...BASE_OPTS,
+    timeoutMs: 700000,
+  });
+  assert.equal(overMax.valid, false);
+  assert.ok(overMax.errors.timeoutMs);
 
   const invalid = validateAppwriteBundleOptions({
     ...BASE_OPTS,

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   Brain,
   Check,
   Eye,
   LogIn,
   Menu,
   PanelLeft,
-  Server,
+  Settings,
   X,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
@@ -24,6 +25,7 @@ import { SkillLibraryModal } from './components/SkillLibraryModal';
 import { HERMES_MARKETPLACE_SKILLS } from './data/hermesSkills';
 import { AI_MODES, EFFORT_LEVELS, STARTER_PROMPTS } from './data/models';
 import {
+  StreamCompletionError,
   fetchAvailableModels,
   runChatCompletion,
   runDuckDuckGoSearch,
@@ -69,6 +71,7 @@ import {
   loadCustomSkills,
   loadInstalledSkillIds,
   loadModelCapabilityOverrides,
+  resetCpanelSyncConfig,
   saveAppwriteConfig,
   saveAuthSession,
   saveCachedModels,
@@ -168,7 +171,10 @@ export default function App() {
   }, [authSession, localKeysVersion]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const threadScrollRef = useRef<HTMLDivElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const syncTimerRef = useRef<number | null>(null);
   const dismissedWarningRef = useRef<string | null>(null);
 
@@ -233,8 +239,28 @@ export default function App() {
     }
   }, [theme]);
 
-  const scrollToBottom = useCallback(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const container = threadScrollRef.current;
+    if (container) {
+      if (behavior === 'smooth') {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      } else {
+        container.scrollTop = container.scrollHeight;
+      }
+      isNearBottomRef.current = true;
+      setShowScrollBottom(false);
+      return;
+    }
+    threadEndRef.current?.scrollIntoView({ behavior, block: 'end' });
+  }, []);
+
+  const handleThreadScroll = useCallback(() => {
+    const el = threadScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 96;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom && el.scrollHeight > el.clientHeight + 120);
   }, []);
 
   const handleOpenArtifact = useCallback((artifact: ArtifactItem) => {
@@ -367,14 +393,16 @@ export default function App() {
       extendedThinking: boolean,
       webSearchEnabled: boolean,
       skillsForRun: HermesSkill[],
-      existingAssistantToAppend?: ChatMessage
+      existingAssistantToAppend?: ChatMessage,
+      uiHistoryPrefix?: ChatMessage[]
     ) => {
       const assistantMsgId = existingAssistantToAppend?.id || generateId('msg');
       const startedAt = Date.now();
+      const visibleHistory = uiHistoryPrefix ?? historyForApi;
       const latestUserPrompt =
-        [...historyForApi].reverse().find((m) => m.role === 'user')?.content || '';
+        [...visibleHistory].reverse().find((m) => m.role === 'user')?.content || '';
       const initialSearchQuery = webSearchEnabled
-        ? buildSearchQueryFromPrompt(latestUserPrompt, historyForApi)
+        ? buildSearchQueryFromPrompt(latestUserPrompt, visibleHistory)
         : '';
 
       const priorVariants: MessageVariant[] = existingAssistantToAppend
@@ -387,6 +415,7 @@ export default function App() {
                 modelId: existingAssistantToAppend.modelId,
                 durationMs: existingAssistantToAppend.durationMs,
                 isError: existingAssistantToAppend.isError,
+                streamError: existingAssistantToAppend.streamError,
                 webSearchQuery: existingAssistantToAppend.webSearchQuery,
                 webSearchResults: existingAssistantToAppend.webSearchResults,
                 webSearchWarning: existingAssistantToAppend.webSearchWarning,
@@ -419,7 +448,7 @@ export default function App() {
 
       updateConversation(convId, (conv) => ({
         ...conv,
-        messages: [...historyForApi, assistantPlaceholder],
+        messages: [...visibleHistory, assistantPlaceholder],
         updatedAt: Date.now(),
       }));
 
@@ -427,11 +456,14 @@ export default function App() {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      setTimeout(scrollToBottom, 40);
+      isNearBottomRef.current = true;
+      requestAnimationFrame(() => scrollToBottom('auto'));
 
       let resolvedSearchQuery = initialSearchQuery;
       let resolvedSearchResults = undefined as ChatMessage['webSearchResults'];
       let resolvedSearchWarning = undefined as string | undefined;
+      let latestContent = '';
+      let latestReasoning = '';
 
       try {
         if (webSearchEnabled && initialSearchQuery) {
@@ -481,6 +513,8 @@ export default function App() {
           {
             signal: controller.signal,
             onDelta: (fullContent, fullReasoning) => {
+              latestContent = fullContent;
+              latestReasoning = fullReasoning;
               updateConversation(convId, (conv) => ({
                 ...conv,
                 messages: conv.messages.map((m) =>
@@ -489,6 +523,14 @@ export default function App() {
                     : m
                 ),
               }));
+              if (isNearBottomRef.current) {
+                requestAnimationFrame(() => {
+                  const el = threadScrollRef.current;
+                  if (el && isNearBottomRef.current) {
+                    el.scrollTop = el.scrollHeight;
+                  }
+                });
+              }
             },
           },
           {
@@ -522,6 +564,8 @@ export default function App() {
                         reasoning: result.reasoning,
                         modelId,
                         durationMs,
+                        isError: false,
+                        streamError: undefined,
                         webSearchQuery: resolvedSearchQuery || undefined,
                         webSearchResults: resolvedSearchResults,
                         webSearchWarning: resolvedSearchWarning,
@@ -533,6 +577,8 @@ export default function App() {
               ...m,
               content: result.content,
               reasoning: result.reasoning,
+              isError: false,
+              streamError: undefined,
               durationMs,
               webSearchQuery: resolvedSearchQuery || undefined,
               webSearchResults: resolvedSearchResults,
@@ -555,23 +601,95 @@ export default function App() {
             ? err.message
             : 'Failed to reach Appwrite / NVIDIA NIM endpoint.';
         const durationMs = Date.now() - startedAt;
+        const partialContent =
+          err instanceof StreamCompletionError
+            ? err.partialContent || latestContent
+            : latestContent;
+        const partialReasoning =
+          err instanceof StreamCompletionError
+            ? err.partialReasoning || latestReasoning
+            : latestReasoning;
 
         updateConversation(convId, (conv) => ({
           ...conv,
           updatedAt: Date.now(),
           messages: conv.messages.map((m) => {
             if (m.id !== assistantMsgId) return m;
-            const content = isAbort ? m.content || 'Generation stopped.' : errText;
-            const isError = !isAbort;
+            const savedReasoning = partialReasoning || m.reasoning || '';
+            const savedPartialContent = partialContent || m.content || '';
+            const hasPartial = Boolean(
+              savedPartialContent.trim() || savedReasoning.trim()
+            );
+
+            if (isAbort) {
+              const content = savedPartialContent || 'Generation stopped.';
+              const nextVariants = m.variants
+                ? m.variants.map((v, idx) =>
+                    idx === m.variants!.length - 1
+                      ? {
+                          content,
+                          reasoning: savedReasoning || undefined,
+                          modelId,
+                          durationMs,
+                          isError: false,
+                          streamError: undefined,
+                          webSearchQuery: m.webSearchQuery,
+                          webSearchResults: m.webSearchResults,
+                          webSearchWarning: m.webSearchWarning,
+                        }
+                      : v
+                  )
+                : undefined;
+              return {
+                ...m,
+                content,
+                reasoning: savedReasoning || undefined,
+                isError: false,
+                streamError: undefined,
+                durationMs,
+                variants: nextVariants,
+              };
+            }
+
+            if (hasPartial) {
+              const nextVariants = m.variants
+                ? m.variants.map((v, idx) =>
+                    idx === m.variants!.length - 1
+                      ? {
+                          content: savedPartialContent,
+                          reasoning: savedReasoning || undefined,
+                          modelId,
+                          durationMs,
+                          isError: false,
+                          streamError: errText,
+                          webSearchQuery: m.webSearchQuery,
+                          webSearchResults: m.webSearchResults,
+                          webSearchWarning: m.webSearchWarning,
+                        }
+                      : v
+                  )
+                : undefined;
+              return {
+                ...m,
+                content: savedPartialContent,
+                reasoning: savedReasoning || undefined,
+                isError: false,
+                streamError: errText,
+                durationMs,
+                variants: nextVariants,
+              };
+            }
+
             const nextVariants = m.variants
               ? m.variants.map((v, idx) =>
                   idx === m.variants!.length - 1
                     ? {
-                        content,
-                        reasoning: m.reasoning,
+                        content: errText,
+                        reasoning: savedReasoning || undefined,
                         modelId,
                         durationMs,
-                        isError,
+                        isError: true,
+                        streamError: undefined,
                         webSearchQuery: m.webSearchQuery,
                         webSearchResults: m.webSearchResults,
                         webSearchWarning: m.webSearchWarning,
@@ -581,8 +699,9 @@ export default function App() {
               : undefined;
             return {
               ...m,
-              content,
-              isError,
+              content: errText,
+              isError: true,
+              streamError: undefined,
               durationMs,
               variants: nextVariants,
             };
@@ -703,6 +822,107 @@ export default function App() {
     );
   }, [activeConversation, streamingMessageId, activeSkills, executeCompletion]);
 
+  const handleRetryFaster = useCallback(() => {
+    if (!activeConversation || streamingMessageId) return;
+    const msgs = [...activeConversation.messages];
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== 'assistant') return;
+
+    const historyWithoutLast = msgs.slice(0, -1);
+    if (historyWithoutLast.length === 0) return;
+
+    const fasterPrompt = [
+      activeConversation.systemPrompt,
+      'IMPORTANT: Keep internal reasoning very brief and answer directly without long thinking loops.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    void executeCompletion(
+      activeConversation.id,
+      historyWithoutLast,
+      fasterPrompt,
+      activeConversation.modelId,
+      activeConversation.temperature,
+      activeConversation.maxTokens,
+      activeConversation.styleId || 'normal',
+      activeConversation.aiMode || 'standard',
+      'low',
+      false,
+      Boolean(activeConversation.webSearchEnabled),
+      activeSkills,
+      last
+    );
+  }, [activeConversation, streamingMessageId, activeSkills, executeCompletion]);
+
+  const handleContinueFromThought = useCallback(() => {
+    if (!activeConversation || streamingMessageId) return;
+    const msgs = [...activeConversation.messages];
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== 'assistant') return;
+
+    const historyWithoutLast = msgs.slice(0, -1);
+    if (historyWithoutLast.length === 0) return;
+
+    const parsed = parseThinkTags(last.content);
+    const fullThought = (last.reasoning || parsed.reasoning || '').trim();
+    const partialAnswer = !last.isError ? parsed.answer.trim() : '';
+    const tailThought =
+      fullThought.length > 4000
+        ? `…${fullThought.slice(-4000)}`
+        : fullThought;
+
+    const continuationDigest = [
+      tailThought ? `Preliminary reasoning notes:\n${tailThought}` : '',
+      partialAnswer ? `Partial draft already started:\n${partialAnswer}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const apiMessages: ChatMessage[] = continuationDigest
+      ? [
+          ...historyWithoutLast,
+          {
+            id: generateId('ctx'),
+            role: 'assistant',
+            content: continuationDigest,
+            createdAt: Date.now(),
+          },
+          {
+            id: generateId('usr'),
+            role: 'user',
+            content:
+              'Using the preliminary notes above, write only the final answer cleanly in Markdown now without repeating long internal reasoning.',
+            createdAt: Date.now(),
+          },
+        ]
+      : historyWithoutLast;
+
+    const directPrompt = [
+      activeConversation.systemPrompt,
+      'IMPORTANT: Preliminary reasoning is already complete. Skip extended thinking and immediately provide a clean, complete final response.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    void executeCompletion(
+      activeConversation.id,
+      apiMessages,
+      directPrompt,
+      activeConversation.modelId,
+      activeConversation.temperature,
+      activeConversation.maxTokens,
+      activeConversation.styleId || 'normal',
+      activeConversation.aiMode || 'standard',
+      'low',
+      false,
+      false,
+      activeSkills,
+      last,
+      historyWithoutLast
+    );
+  }, [activeConversation, streamingMessageId, activeSkills, executeCompletion]);
+
   const handleSwitchVariant = useCallback(
     (messageId: string, nextIndex: number) => {
       if (!activeConversation) return;
@@ -720,6 +940,7 @@ export default function App() {
             modelId: v.modelId ?? m.modelId,
             durationMs: v.durationMs ?? m.durationMs,
             isError: v.isError,
+            streamError: v.streamError,
             webSearchQuery: v.webSearchQuery,
             webSearchResults: v.webSearchResults,
             webSearchWarning: v.webSearchWarning,
@@ -773,10 +994,6 @@ export default function App() {
   }, []);
 
   const handleRefreshModels = useCallback(async () => {
-    if (appwriteConfig.mode === 'preview') {
-      setAppwriteModalOpen(true);
-      return;
-    }
     setIsRefreshingModels(true);
     const res = await fetchAvailableModels(appwriteConfig, userAuthForProxy);
     if (!res.error && res.fromLive) {
@@ -786,7 +1003,6 @@ export default function App() {
   }, [appwriteConfig, handleModelsSynced, userAuthForProxy]);
 
   useEffect(() => {
-    if (appwriteConfig.mode === 'preview') return;
     let cancelled = false;
     fetchAvailableModels(appwriteConfig, userAuthForProxy).then((res) => {
       if (!cancelled && !res.error && res.fromLive) {
@@ -802,13 +1018,11 @@ export default function App() {
     (next: AppwriteConfig) => {
       setAppwriteConfig(next);
       saveAppwriteConfig(next);
-      if (next.mode !== 'preview') {
-        fetchAvailableModels(next, userAuthForProxy).then((res) => {
-          if (!res.error && res.fromLive) {
-            handleModelsSynced(res.models);
-          }
-        });
-      }
+      fetchAvailableModels(next, userAuthForProxy).then((res) => {
+        if (!res.error && res.fromLive) {
+          handleModelsSynced(res.models);
+        }
+      });
     },
     [handleModelsSynced, userAuthForProxy]
   );
@@ -922,6 +1136,12 @@ export default function App() {
   const handleUpdateSyncConfig = useCallback((next: CpanelSyncConfig) => {
     setCpanelSyncConfig(next);
     saveCpanelSyncConfig(next);
+  }, []);
+
+  const handleResetSyncConfig = useCallback(() => {
+    const next = resetCpanelSyncConfig();
+    setCpanelSyncConfig(next);
+    return next;
   }, []);
 
   const handleUpdateSession = useCallback((next: AuthSession) => {
@@ -1363,26 +1583,15 @@ export default function App() {
     .reverse()
     .find((m) => m.role === 'assistant')?.id;
 
-  const connectionSummary =
-    appwriteConfig.mode === 'function-url'
-      ? 'Appwrite Function'
-      : appwriteConfig.mode === 'appwrite-sdk'
-      ? 'Appwrite API'
-      : 'Preview mode';
-
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#F9FAFB] text-zinc-900 dark:bg-[#111315] dark:text-zinc-100">
+    <div className="flex h-dvh w-full overflow-hidden overscroll-none bg-[#F9FAFB] text-zinc-900 dark:bg-[#111315] dark:text-zinc-100">
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversation.id}
         isOpen={sidebarOpen}
         isMobileOpen={mobileMenuOpen}
         theme={theme}
-        appwriteConfig={appwriteConfig}
         installedSkillCount={installedSkills.length}
-        authSession={authSession}
-        syncConfig={cpanelSyncConfig}
-        syncStatus={syncStatus}
         onSelectConversation={handleSelectConversation}
         onNewChat={handleNewChat}
         onDeleteConversation={handleDeleteConversation}
@@ -1393,18 +1602,15 @@ export default function App() {
         onToggleCollapse={() => setSidebarOpen((o) => !o)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        onOpenAppwriteSettings={() => setAppwriteModalOpen(true)}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenAccount={() => setAccountModalOpen(true)}
         onExportBackup={handleExportWorkspaceBackup}
         onImportBackup={handleImportWorkspaceBackup}
       />
 
       {/* Main Workspace */}
-      <div className="flex min-w-0 flex-1 overflow-hidden">
-        <main className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 min-h-0 flex-1 overflow-hidden">
+        <main className="relative flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
           {/* Top Workspace Bar */}
-          <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-zinc-200/70 px-4 dark:border-zinc-800/80">
+          <header className="flex h-13 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-zinc-200/70 px-3 sm:px-4 dark:border-zinc-800/80">
             <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
@@ -1464,7 +1670,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {!isEmpty && (
                 <ExportMenu
                   formats={['pdf', 'docx', 'pptx', 'xlsx', 'md']}
@@ -1487,11 +1693,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAppwriteModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#1A1D21] dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                aria-label="Connection settings"
+                title="Connection & AI service settings"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
               >
-                <Server className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="hidden sm:inline">{connectionSummary}</span>
-                <span className="sm:hidden">Appwrite</span>
+                <Settings className="h-4 w-4" />
               </button>
 
               {authSession ? (
@@ -1578,14 +1784,14 @@ export default function App() {
 
           {/* Chat Viewport */}
           {isEmpty ? (
-            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10">
-              <div className="w-full max-w-3xl space-y-8">
-                <div className="text-center space-y-2">
-                  <h1 className="font-serif text-3xl font-medium tracking-tight text-zinc-950 sm:text-4xl [text-wrap:balance] dark:text-zinc-50">
+            <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-6 sm:px-4 sm:py-8">
+              <div className="my-auto w-full max-w-3xl space-y-4 sm:space-y-6">
+                <div className="space-y-1 text-center sm:space-y-1.5">
+                  <h1 className="font-serif text-2xl font-medium tracking-tight text-zinc-950 sm:text-4xl [text-wrap:balance] dark:text-zinc-50">
                     {getGreeting()}
                   </h1>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Static AI workspace · Appwrite Functions · NVIDIA NIM
+                  <p className="text-xs text-zinc-500 sm:text-sm dark:text-zinc-400">
+                    Ask anything — write, code, analyze files, or build live previews
                   </p>
                 </div>
 
@@ -1639,7 +1845,7 @@ export default function App() {
                 />
 
                 {/* Starter Prompts */}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5">
                   {STARTER_PROMPTS.map((item) => (
                     <button
                       key={item.id}
@@ -1647,12 +1853,12 @@ export default function App() {
                       onClick={() =>
                         handleSend(item.prompt, [], item.recommendedModelId)
                       }
-                      className="rounded-xl border border-zinc-200/90 bg-white p-3.5 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-zinc-700 dark:hover:bg-[#1D2024]"
+                      className="rounded-xl border border-zinc-200/90 bg-white p-3 text-left transition-colors hover:border-emerald-500/40 hover:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-emerald-500/40 dark:hover:bg-[#1D2024]"
                     >
                       <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {item.title}
                       </div>
-                      <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                      <div className="mt-0.5 text-xs leading-relaxed text-zinc-500 sm:mt-1 dark:text-zinc-400">
                         {item.subtitle}
                       </div>
                     </button>
@@ -1662,30 +1868,49 @@ export default function App() {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto px-4 py-6">
-                <div className="mx-auto w-full max-w-3xl space-y-7">
-                  {activeConversation.messages.map((msg) => (
-                    <MessageItem
-                      key={msg.id}
-                      message={msg}
-                      models={models}
-                      theme={theme}
-                      isStreaming={streamingMessageId === msg.id}
-                      isLastAssistant={msg.id === lastAssistantId}
-                      onCopy={handleCopyText}
-                      onRegenerate={handleRegenerate}
-                      onSwitchVariant={handleSwitchVariant}
-                      onEditUserMessage={handleEditUserMessage}
-                      onOpenArtifact={handleOpenArtifact}
-                    />
-                  ))}
-                  <div ref={threadEndRef} className="h-2" />
+              <div className="relative min-h-0 flex-1 overflow-hidden">
+                <div
+                  ref={threadScrollRef}
+                  onScroll={handleThreadScroll}
+                  className="h-full overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 sm:px-4 sm:py-6"
+                >
+                  <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6 sm:space-y-7">
+                    {activeConversation.messages.map((msg) => (
+                      <MessageItem
+                        key={msg.id}
+                        message={msg}
+                        models={models}
+                        theme={theme}
+                        isStreaming={streamingMessageId === msg.id}
+                        isLastAssistant={msg.id === lastAssistantId}
+                        onCopy={handleCopyText}
+                        onRegenerate={handleRegenerate}
+                        onRetryFaster={handleRetryFaster}
+                        onContinueFromThought={handleContinueFromThought}
+                        onSwitchVariant={handleSwitchVariant}
+                        onEditUserMessage={handleEditUserMessage}
+                        onOpenArtifact={handleOpenArtifact}
+                      />
+                    ))}
+                    <div ref={threadEndRef} className="h-2" />
+                  </div>
                 </div>
+
+                {showScrollBottom && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom('smooth')}
+                    aria-label="Scroll to latest messages"
+                    className="absolute bottom-3 left-1/2 z-20 inline-flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md backdrop-blur-xs transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-[#1D2024]/95 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
               {/* Pinned Bottom Composer */}
-              <div className="shrink-0 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent px-4 pt-2 pb-4 dark:from-[#111315] dark:via-[#111315]">
-                <div className="mx-auto w-full max-w-3xl">
+              <div className="shrink-0 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent px-3 pt-1.5 pb-3 sm:px-4 sm:pt-2 sm:pb-4 dark:from-[#111315] dark:via-[#111315]">
+                <div className="mx-auto w-full min-w-0 max-w-3xl">
                   <ChatComposer
                     modelId={activeConversation.modelId}
                     models={models}
@@ -1734,7 +1959,7 @@ export default function App() {
                     onStop={handleStop}
                   />
                   <p className="mt-2 text-center text-[11px] text-zinc-400 dark:text-zinc-500">
-                    Requests route through your Appwrite Function to NVIDIA NIM. Verify important outputs.
+                    AI responses may make mistakes. Verify important information.
                   </p>
                 </div>
               </div>
@@ -1756,11 +1981,14 @@ export default function App() {
       <AppwriteModal
         isOpen={appwriteModalOpen}
         config={appwriteConfig}
+        syncConfig={cpanelSyncConfig}
         defaultAuthApiUrl={
           cpanelSyncConfig.mode === 'cpanel-api' ? cpanelSyncConfig.apiBaseUrl : ''
         }
         userAuth={userAuthForProxy}
         onSave={handleSaveAppwriteConfig}
+        onSaveSyncConfig={handleUpdateSyncConfig}
+        onResetSyncConfig={handleResetSyncConfig}
         onModelsSynced={handleModelsSynced}
         onClose={() => setAppwriteModalOpen(false)}
       />
@@ -1789,7 +2017,6 @@ export default function App() {
       <AuthModal
         isOpen={authModalOpen}
         syncConfig={cpanelSyncConfig}
-        onUpdateSyncConfig={handleUpdateSyncConfig}
         onAuthSuccess={handleAuthSuccess}
         onClose={() => setAuthModalOpen(false)}
       />

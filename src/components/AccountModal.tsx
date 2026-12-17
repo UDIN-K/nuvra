@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Cloud,
+  Code2,
   Copy,
-  Database,
   Download,
   Eye,
   EyeOff,
-  KeyRound,
   LogOut,
   Plus,
   RefreshCw,
@@ -41,6 +41,10 @@ import type {
   UserApiKeyItem,
   UserApiKeyProvider,
 } from '../types/chat';
+import {
+  getDefaultCpanelSyncConfig,
+  resetCpanelSyncConfig,
+} from '../utils/chatStorage';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -80,9 +84,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onApiKeysChanged,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<
-    'profile' | 'api-keys' | 'sync' | 'contract'
-  >('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'sync' | 'developer'>(
+    'profile'
+  );
+  const [showServerSync, setShowServerSync] = useState(
+    syncConfig.mode === 'cpanel-api'
+  );
+  const [showBackendContract, setShowBackendContract] = useState(false);
 
   // Profile form state
   const [displayName, setDisplayName] = useState(session?.user.name || '');
@@ -237,8 +245,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       ok: true,
       message:
         draftSync.mode === 'cpanel-api'
-          ? 'cPanel API sync configuration saved.'
-          : 'Local browser fallback mode saved.',
+          ? 'Cloud server sync settings saved.'
+          : 'Saved to browser-only storage.',
     });
     return true;
   };
@@ -403,8 +411,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
                 {session.user.email} ·{' '}
                 {syncConfig.mode === 'cpanel-api'
-                  ? 'cPanel MySQL Sync'
-                  : 'Local Preview'}
+                  ? 'Cloud synced'
+                  : 'Personal account'}
               </p>
             </div>
           </div>
@@ -443,21 +451,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'api-keys'}
-            onClick={() => setActiveTab('api-keys')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'api-keys'
-                ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-            <span>API Keys ({apiKeys.filter((k) => k.isActive).length})</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === 'sync'}
             onClick={() => setActiveTab('sync')}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -467,22 +460,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             }`}
           >
             <Cloud className="h-3.5 w-3.5" />
-            <span>cPanel Sync</span>
+            <span>Backup &amp; Sync</span>
           </button>
 
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'contract'}
-            onClick={() => setActiveTab('contract')}
+            aria-selected={activeTab === 'developer'}
+            onClick={() => setActiveTab('developer')}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'contract'
+              activeTab === 'developer'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            <Database className="h-3.5 w-3.5" />
-            <span>Backend Contract</span>
+            <Code2 className="h-3.5 w-3.5" />
+            <span>
+              Developer{apiKeys.filter((k) => k.isActive).length > 0 ? ` (${apiKeys.filter((k) => k.isActive).length})` : ''}
+            </span>
           </button>
         </div>
 
@@ -656,7 +651,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
           {activeTab === 'sync' && (
             <div className="space-y-5">
-              {/* Synced Snapshot Metrics */}
+              {/* Saved Workspace Snapshot Metrics */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-zinc-200 px-3.5 py-2.5 dark:border-zinc-800">
                   <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -692,171 +687,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
               </div>
 
-              {/* Sync Adapter Mode */}
-              <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Database Storage Target
-                </span>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraftSync((prev) => ({
-                        ...prev,
-                        mode: 'local-fallback',
-                      }))
-                    }
-                    className={`rounded-xl border p-3 text-left transition-colors ${
-                      draftSync.mode === 'local-fallback'
-                        ? 'border-emerald-600 bg-emerald-50/60 dark:border-emerald-500 dark:bg-emerald-950/30'
-                        : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      Local Browser Fallback
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Per-user snapshot stored locally until cPanel API is live
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraftSync((prev) => ({ ...prev, mode: 'cpanel-api' }))
-                    }
-                    className={`rounded-xl border p-3 text-left transition-colors ${
-                      draftSync.mode === 'cpanel-api'
-                        ? 'border-emerald-600 bg-emerald-50/60 dark:border-emerald-500 dark:bg-emerald-950/30'
-                        : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      cPanel MySQL REST API
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Sync auth &amp; workspace state with your cPanel endpoint
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {draftSync.mode === 'cpanel-api' && (
-                <div>
-                  <label
-                    htmlFor="sync-cpanel-base-url"
-                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    cPanel REST API Base URL
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="sync-cpanel-base-url"
-                      type="text"
-                      value={draftSync.apiBaseUrl}
-                      onChange={(e) =>
-                        setDraftSync((prev) => ({
-                          ...prev,
-                          apiBaseUrl: e.target.value,
-                        }))
-                      }
-                      placeholder="https://yourdomain.com/api"
-                      className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleTestApi}
-                      disabled={isTestingApi}
-                      className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
-                    >
-                      {isTestingApi ? 'Testing…' : 'Test API'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 dark:border-zinc-800">
-                <div>
-                  <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    Auto-sync workspace changes
-                  </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Last sync: {formattedLastSync} · Status: {syncStatus}
-                  </div>
-                </div>
-                <input
-                  id="sync-auto-toggle"
-                  type="checkbox"
-                  checked={draftSync.autoSync}
-                  onChange={(e) => {
-                    const next = { ...draftSync, autoSync: e.target.checked };
-                    setDraftSync(next);
-                    onUpdateSyncConfig(next);
-                  }}
-                  aria-label="Auto-sync workspace changes"
-                  className="h-4 w-4 accent-emerald-600"
-                />
-              </div>
-
-              {syncFeedback && (
-                <div
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                    syncFeedback.ok
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
-                      : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'
-                  }`}
-                >
-                  {syncFeedback.message}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSaveSyncConfig}
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
-                >
-                  Save sync settings
-                </button>
-                <button
-                  type="button"
-                  disabled={syncStatus === 'syncing'}
-                  onClick={async () => {
-                    if (handleSaveSyncConfig()) {
-                      await onPushSync(draftSync);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${
-                      syncStatus === 'syncing' ? 'animate-spin' : ''
-                    }`}
-                  />
-                  <span>Sync now</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={syncStatus === 'syncing'}
-                  onClick={async () => {
-                    if (handleSaveSyncConfig()) {
-                      await onPullSync(draftSync);
-                    }
-                  }}
-                  className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-                >
-                  Pull &amp; merge
-                </button>
-              </div>
-
-              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              {/* Consumer-friendly Backup & Restore */}
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                      Local JSON Backup
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Backup &amp; Restore
                     </div>
-                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Download or merge chats, custom prompts, and skills (excludes secrets and image blobs).
+                    <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Download a copy of your chats, prompts, and skills, or import from another device.
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -879,38 +718,248 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         onExportBackup();
                         setSyncFeedback({
                           ok: true,
-                          message: 'Workspace backup exported as JSON.',
+                          message: 'Backup downloaded as JSON.',
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Export JSON</span>
+                      <span>Export backup</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => backupInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      <span>Import JSON</span>
+                      <span>Import backup</span>
                     </button>
                   </div>
                 </div>
               </div>
+
+              {syncFeedback && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    syncFeedback.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'
+                  }`}
+                >
+                  {syncFeedback.message}
+                </div>
+              )}
+
+              {/* Collapsible Self-Hosted Server Sync */}
+              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                <button
+                  type="button"
+                  aria-expanded={showServerSync}
+                  onClick={() => setShowServerSync((prev) => !prev)}
+                  className="flex w-full items-center justify-between text-left text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                >
+                  <span>Advanced: Self-hosted cloud sync (optional)</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      showServerSync ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {showServerSync && (
+                  <div className="mt-4 space-y-4">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSync((prev) => ({
+                            ...prev,
+                            mode: 'local-fallback',
+                          }))
+                        }
+                        className={`rounded-xl border p-3 text-left transition-colors ${
+                          draftSync.mode === 'local-fallback'
+                            ? 'border-emerald-600 bg-emerald-50/60 dark:border-emerald-500 dark:bg-emerald-950/30'
+                            : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          Browser Only (Default)
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Saved directly on this browser without an external server
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSync((prev) => ({ ...prev, mode: 'cpanel-api' }))
+                        }
+                        className={`rounded-xl border p-3 text-left transition-colors ${
+                          draftSync.mode === 'cpanel-api'
+                            ? 'border-emerald-600 bg-emerald-50/60 dark:border-emerald-500 dark:bg-emerald-950/30'
+                            : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          Custom Sync Server (cPanel)
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Connect your own MySQL REST API endpoint
+                        </div>
+                      </button>
+                    </div>
+
+                    {draftSync.mode === 'cpanel-api' && (
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="sync-cpanel-base-url"
+                            className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                          >
+                            Server API Base URL
+                          </label>
+                          {(() => {
+                            const def = getDefaultCpanelSyncConfig();
+                            return def.apiBaseUrl &&
+                              draftSync.apiBaseUrl.trim() !== def.apiBaseUrl ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftSync((prev) => ({
+                                    ...prev,
+                                    apiBaseUrl: def.apiBaseUrl,
+                                  }))
+                                }
+                                className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                              >
+                                Use hosting default
+                              </button>
+                            ) : null;
+                          })()}
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            id="sync-cpanel-base-url"
+                            type="text"
+                            value={draftSync.apiBaseUrl}
+                            onChange={(e) =>
+                              setDraftSync((prev) => ({
+                                ...prev,
+                                apiBaseUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="https://yourdomain.com/api"
+                            className="min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleTestApi}
+                            disabled={isTestingApi}
+                            className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                          >
+                            {isTestingApi ? 'Testing…' : 'Test API'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 dark:border-zinc-800">
+                      <div>
+                        <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                          Auto-sync workspace changes
+                        </div>
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Last sync: {formattedLastSync} · Status: {syncStatus}
+                        </div>
+                      </div>
+                      <input
+                        id="sync-auto-toggle"
+                        type="checkbox"
+                        checked={draftSync.autoSync}
+                        onChange={(e) => {
+                          const next = { ...draftSync, autoSync: e.target.checked };
+                          setDraftSync(next);
+                          onUpdateSyncConfig(next);
+                        }}
+                        aria-label="Auto-sync workspace changes"
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSaveSyncConfig}
+                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+                      >
+                        Save sync settings
+                      </button>
+                      <button
+                        type="button"
+                        disabled={syncStatus === 'syncing'}
+                        onClick={async () => {
+                          if (handleSaveSyncConfig()) {
+                            await onPushSync(draftSync);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${
+                            syncStatus === 'syncing' ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span>Sync now</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={syncStatus === 'syncing'}
+                        onClick={async () => {
+                          if (handleSaveSyncConfig()) {
+                            await onPullSync(draftSync);
+                          }
+                        }}
+                        className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      >
+                        Pull &amp; merge
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = resetCpanelSyncConfig();
+                          setDraftSync(next);
+                          onUpdateSyncConfig(next);
+                          setSyncFeedback({
+                            ok: true,
+                            message:
+                              next.mode === 'cpanel-api'
+                                ? `Reset to hosting default (${next.apiBaseUrl}).`
+                                : 'Reset to default (Browser Only).',
+                          });
+                        }}
+                        className="rounded-xl px-3 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 whitespace-nowrap"
+                      >
+                        Reset default
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {activeTab === 'api-keys' && (
+          {activeTab === 'developer' && (
             <div className="space-y-5">
-              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
                 {session.source === 'cpanel-api' ? (
                   <span>
-                    Your NVIDIA API keys are encrypted on your cPanel MySQL backend and automatically pulled by your Appwrite proxy from your login session—with automatic failover across multiple keys on rate limits.
+                    Optional: add your own NVIDIA API keys for automatic rotation and failover across your personal key pool.
                   </span>
                 ) : (
                   <span>
-                    Saved per account in browser storage for Local Preview. For server-side key pulling (never stored in browser), connect a <strong>cPanel Sync</strong> backend and set <code className="font-mono">AUTH_API_URL</code> in your Appwrite Function.
+                    Optional for power users: add your own NVIDIA API keys to use instead of the shared default service. Stored locally in this browser.
                   </span>
                 )}
               </div>
@@ -1151,65 +1200,82 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 )}
               </div>
-            </div>
-          )}
 
-          {activeTab === 'contract' && (
-            <div className="space-y-4 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-              <p>
-                Use this endpoint contract and MySQL schema when implementing your cPanel backend (PHP 8+ / Node) to connect directly with this UI.
-              </p>
+              {/* Collapsible Backend Contract & SQL Schema */}
+              <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                <button
+                  type="button"
+                  aria-expanded={showBackendContract}
+                  onClick={() => setShowBackendContract((prev) => !prev)}
+                  className="flex w-full items-center justify-between text-left text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+                >
+                  <span>Self-hosting reference: REST API &amp; MySQL schema</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      showBackendContract ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
 
-              <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
-                <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-3.5 py-2 text-zinc-300">
-                  <span className="font-mono">REST API Endpoints</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('spec', CPANEL_API_SPEC)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
-                  >
-                    {copiedBlock === 'spec' ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <pre className="max-h-56 overflow-auto p-3.5 font-mono text-[11px] text-zinc-100">
-                  <code>{CPANEL_API_SPEC}</code>
-                </pre>
-              </div>
+                {showBackendContract && (
+                  <div className="mt-3 space-y-4 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    <p>
+                      Use this endpoint contract and MySQL schema when hosting your own cPanel backend (PHP 8+ / Node).
+                    </p>
 
-              <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
-                <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-3.5 py-2 text-zinc-300">
-                  <span className="font-mono">schema.sql (MySQL / MariaDB)</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('sql', CPANEL_MYSQL_SCHEMA)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
-                  >
-                    {copiedBlock === 'sql' ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <pre className="max-h-56 overflow-auto p-3.5 font-mono text-[11px] text-zinc-100">
-                  <code>{CPANEL_MYSQL_SCHEMA}</code>
-                </pre>
+                    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
+                      <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-3.5 py-2 text-zinc-300">
+                        <span className="font-mono">REST API Endpoints</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('spec', CPANEL_API_SPEC)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
+                        >
+                          {copiedBlock === 'spec' ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <pre className="max-h-56 overflow-auto p-3.5 font-mono text-[11px] text-zinc-100">
+                        <code>{CPANEL_API_SPEC}</code>
+                      </pre>
+                    </div>
+
+                    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
+                      <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-3.5 py-2 text-zinc-300">
+                        <span className="font-mono">schema.sql (MySQL / MariaDB)</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('sql', CPANEL_MYSQL_SCHEMA)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-zinc-800"
+                        >
+                          {copiedBlock === 'sql' ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <pre className="max-h-56 overflow-auto p-3.5 font-mono text-[11px] text-zinc-100">
+                        <code>{CPANEL_MYSQL_SCHEMA}</code>
+                      </pre>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

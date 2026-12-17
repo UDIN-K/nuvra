@@ -4,10 +4,17 @@ import type { Conversation } from '../types/chat';
 import {
   APPWRITE_CONFIG_STORAGE_KEY,
   CONVERSATIONS_STORAGE_KEY,
+  CPANEL_SYNC_CONFIG_STORAGE_KEY,
   createConversation,
+  DEFAULT_APPWRITE_FUNCTION_URL,
+  getDefaultAppwriteConfig,
+  getDefaultCpanelSyncConfig,
   loadAppwriteConfig,
+  loadCpanelSyncConfig,
+  resetCpanelSyncConfig,
   saveAppwriteConfig,
   saveConversations,
+  saveCpanelSyncConfig,
 } from './chatStorage';
 
 function installMockStorage(maxBytes = Infinity) {
@@ -84,6 +91,32 @@ test('saveAppwriteConfig and loadAppwriteConfig never persist or reload proxySec
       })
     );
     assert.equal(loadAppwriteConfig().proxySecret, undefined);
+  } finally {
+    env.restore();
+  }
+});
+
+test('getDefaultAppwriteConfig defaults to https://api-nuvra.appwrite.network/ and loadAppwriteConfig migrates legacy preview mode', () => {
+  const env = installMockStorage();
+  try {
+    const defaults = getDefaultAppwriteConfig();
+    assert.equal(defaults.mode, 'function-url');
+    assert.equal(defaults.functionUrl, 'https://api-nuvra.appwrite.network/');
+    assert.equal(DEFAULT_APPWRITE_FUNCTION_URL, 'https://api-nuvra.appwrite.network/');
+
+    env.store.set(
+      APPWRITE_CONFIG_STORAGE_KEY,
+      JSON.stringify({
+        mode: 'preview',
+        functionUrl: '',
+        endpoint: 'https://cloud.appwrite.io/v1',
+        projectId: '',
+        functionId: '',
+      })
+    );
+    const migrated = loadAppwriteConfig();
+    assert.equal(migrated.mode, 'function-url');
+    assert.equal(migrated.functionUrl, 'https://api-nuvra.appwrite.network/');
   } finally {
     env.restore();
   }
@@ -208,5 +241,52 @@ test('saveConversations trims older attachment text on QuotaExceededError and re
     assert.ok(res.error);
   } finally {
     tinyEnv.restore();
+  }
+});
+
+test('getDefaultCpanelSyncConfig, loadCpanelSyncConfig, and resetCpanelSyncConfig preserve build default and support overrides', () => {
+  const storageEnv = installMockStorage();
+  try {
+    const withBuildEnv = { VITE_CPANEL_API_URL: 'https://api.example.com/nuvra' };
+    const defaultWithEnv = getDefaultCpanelSyncConfig(withBuildEnv);
+    assert.equal(defaultWithEnv.mode, 'cpanel-api');
+    assert.equal(defaultWithEnv.apiBaseUrl, 'https://api.example.com/nuvra');
+    assert.equal(defaultWithEnv.autoSync, true);
+
+    const defaultWithoutEnv = getDefaultCpanelSyncConfig({});
+    assert.equal(defaultWithoutEnv.mode, 'local-fallback');
+    assert.equal(defaultWithoutEnv.apiBaseUrl, '');
+
+    // Empty storage uses build default
+    assert.deepEqual(loadCpanelSyncConfig(withBuildEnv), defaultWithEnv);
+
+    // Custom override saved in storage takes precedence
+    saveCpanelSyncConfig({
+      mode: 'cpanel-api',
+      apiBaseUrl: 'https://custom-cpanel.example.net/api',
+      autoSync: false,
+      lastSyncedAt: 123456,
+    });
+    const customLoaded = loadCpanelSyncConfig(withBuildEnv);
+    assert.equal(customLoaded.mode, 'cpanel-api');
+    assert.equal(customLoaded.apiBaseUrl, 'https://custom-cpanel.example.net/api');
+    assert.equal(customLoaded.autoSync, false);
+    assert.equal(customLoaded.lastSyncedAt, 123456);
+
+    // Legacy or empty cpanel-api URL falls back cleanly to default env URL
+    storageEnv.store.set(
+      CPANEL_SYNC_CONFIG_STORAGE_KEY,
+      JSON.stringify({ mode: 'cpanel-api', apiBaseUrl: '   ' })
+    );
+    const repaired = loadCpanelSyncConfig(withBuildEnv);
+    assert.equal(repaired.mode, 'cpanel-api');
+    assert.equal(repaired.apiBaseUrl, 'https://api.example.com/nuvra');
+
+    // Reset restores default and clears storage key
+    const resetResult = resetCpanelSyncConfig(withBuildEnv);
+    assert.equal(storageEnv.store.has(CPANEL_SYNC_CONFIG_STORAGE_KEY), false);
+    assert.deepEqual(resetResult, defaultWithEnv);
+  } finally {
+    storageEnv.restore();
   }
 });

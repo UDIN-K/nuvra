@@ -14,7 +14,7 @@ Folder ini berisi backend proxy serverless tanpa dependency eksternal untuk dija
    - `PROXY_SECRET` *(opsional)* = token rahasia yang wajib dikirim browser lewat header `X-Proxy-Secret`
    - `UPSTREAM_BASE_URL` *(opsional)* = URL HTTPS endpoint OpenAI-compatible berakhiran `/v1` (default: `https://integrate.api.nvidia.com/v1`)
    - `UPSTREAM_API_KEY` *(opsional)* = API key alternatif saat memakai `UPSTREAM_BASE_URL`
-   - `UPSTREAM_TIMEOUT_MS` *(opsional)* = batas waktu request ke provider AI dalam milidetik (`5000`–`120000`, default `55000`). Naikkan juga **Timeout** di Appwrite Function Settings jika memakai model reasoning/panjang.
+   - `UPSTREAM_TIMEOUT_MS` *(opsional)* = batas waktu idle/first-byte ke provider AI dalam milidetik (`5000`–`600000`, default `90000`). Timer otomatis di-reset tiap chunk streaming masuk, namun naikkan juga **Timeout** di Appwrite Function Settings jika memakai model reasoning panjang.
    - `ALLOW_LOCAL_UPSTREAM` *(opsional)* = set `true` hanya jika self-host Appwrite diarahkan ke server lokal/LAN terpercaya (mis. Ollama/vLLM).
 4. Di **Settings → Execute access**, pilih `Any` (jika dipanggil langsung dari browser sesuai domain `ALLOWED_ORIGIN`).
 5. Salin **Function Domain URL** (`https://....appwrite.global`) dan masukkan ke menu **Appwrite** pada aplikasi web.
