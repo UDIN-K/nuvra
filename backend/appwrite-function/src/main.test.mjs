@@ -4,11 +4,14 @@ import handler, {
   buildPrioritizedKeyPool,
   isAllowClientApiKeyEnabled,
   parseClientSuppliedKeys,
+  resolveServerKeyList,
   resolveUpstreamKeyPool,
 } from './main.js';
 
 const MANAGED_ENV_KEYS = [
   'NVIDIA_API_KEY',
+  'NVIDIA_API_KEYS',
+  'UPSTREAM_API_KEYS',
   'UPSTREAM_API_KEY',
   'UPSTREAM_BASE_URL',
   'AUTH_API_URL',
@@ -165,6 +168,86 @@ test('buildPrioritizedKeyPool enforces user-login > client-header > server-fallb
     serverKey: 'ollama',
   });
   assert.deepEqual(shortServer, [{ key: 'ollama', source: 'server-default' }]);
+
+  // Keeps the whole ordered server key pool (4 default keys) after user/client keys
+  const poolMulti = buildPrioritizedKeyPool({
+    userKeys: [],
+    serverKeys: [
+      'nvapi-server-key1',
+      'nvapi-server-key2',
+      'nvapi-server-key3',
+      'nvapi-server-key4',
+    ],
+  });
+  assert.deepEqual(poolMulti, [
+    { key: 'nvapi-server-key1', source: 'server-default' },
+    { key: 'nvapi-server-key2', source: 'server-default' },
+    { key: 'nvapi-server-key3', source: 'server-default' },
+    { key: 'nvapi-server-key4', source: 'server-default' },
+  ]);
+
+  // Server pool dedupes against user/client keys and keeps its remaining order
+  const poolMixed = buildPrioritizedKeyPool({
+    userKeys: ['nvapi-server-key2'],
+    clientKeys: ['nvapi-client-2222'],
+    serverKeys: ['nvapi-server-key1', 'nvapi-server-key2', 'nvapi-server-key3'],
+    hadUserLookup: true,
+  });
+  assert.deepEqual(poolMixed, [
+    { key: 'nvapi-server-key2', source: 'user-login' },
+    { key: 'nvapi-client-2222', source: 'client-header' },
+    { key: 'nvapi-server-key1', source: 'server-fallback' },
+    { key: 'nvapi-server-key3', source: 'server-fallback' },
+  ]);
+});
+
+test('resolveServerKeyList parses NVIDIA_API_KEYS pool, dedupes, drops unsafe values, caps at 10', async () => {
+  await withMockedEnvAndFetch(
+    {
+      NVIDIA_API_KEYS:
+        ' nvapi-pool-one111 , nvapi-pool-one111 , short , nvapi-pool-two222\nnvapi-pool-three33;nvapi-pool-four444 ',
+      NVIDIA_API_KEY: 'nvapi-pool-two222',
+    },
+    null,
+    () => {
+      assert.deepEqual(resolveServerKeyList(), [
+        'nvapi-pool-one111',
+        'nvapi-pool-two222',
+        'nvapi-pool-three33',
+        'nvapi-pool-four444',
+      ]);
+    }
+  );
+
+  await withMockedEnvAndFetch(
+    {
+      UPSTREAM_API_KEYS: 'nvapi-upstream-first',
+      NVIDIA_API_KEY: 'nvapi-legacy-single',
+    },
+    null,
+    () => {
+      assert.deepEqual(resolveServerKeyList(), [
+        'nvapi-upstream-first',
+        'nvapi-legacy-single',
+      ]);
+    }
+  );
+
+  await withMockedEnvAndFetch(
+    {
+      NVIDIA_API_KEYS: Array.from(
+        { length: 14 },
+        (_, i) => `nvapi-cap-key-${String(i).padStart(2, '0')}`
+      ).join(','),
+    },
+    null,
+    () => {
+      const capped = resolveServerKeyList();
+      assert.equal(capped.length, 10);
+      assert.equal(capped[0], 'nvapi-cap-key-00');
+      assert.equal(capped[9], 'nvapi-cap-key-09');
+    }
+  );
 });
 
 test('resolveUpstreamKeyPool prioritizes AUTH_API_URL keys, handles 401/500, and respects ALLOW/REQUIRE flags', async () => {
@@ -509,6 +592,94 @@ test('chat proxy forwards high max_tokens up to 32768 and clamps larger values',
         assert.equal(out.status, 200);
       }
       assert.deepEqual(seenMaxTokens, [16384, 32768, 32768]);
+    }
+  );
+});
+
+test('server key pool rotates 1 -> 2 -> 3 -> 4 and wraps back to 1 on repeated 429', async () => {
+  const K1 = 'nvapi-pool-key-aaaa1';
+  const K2 = 'nvapi-pool-key-bbbb2';
+  const K3 = 'nvapi-pool-key-cccc3';
+  const K4 = 'nvapi-pool-key-dddd4';
+  const seenAuth = [];
+  const logs = [];
+  const log = (m) => logs.push(String(m));
+
+  await withMockedEnvAndFetch(
+    { NVIDIA_API_KEYS: `${K1}, ${K2}, ${K3}, ${K4}` },
+    async (_url, init) => {
+      const auth = init.headers.Authorization;
+      seenAuth.push(auth);
+      if (auth === `Bearer ${K4}`) {
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'ok-on-key4' } }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Rate limit (40rpm)' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    async () => {
+      const out = await handler({
+        req: {
+          method: 'POST',
+          headers: {},
+          body: { messages: [{ role: 'user', content: 'Hi' }], stream: false },
+        },
+        res: createMockRes(),
+        log,
+        error: log,
+      });
+      assert.equal(out.status, 200);
+      assert.equal(out.headers['X-Api-Key-Source'], 'server-default');
+      assert.deepEqual(seenAuth, [
+        `Bearer ${K1}`,
+        `Bearer ${K2}`,
+        `Bearer ${K3}`,
+        `Bearer ${K4}`,
+      ]);
+      const serialized = JSON.stringify({ logs, headers: out.headers, body: out.body });
+      for (const key of [K1, K2, K3, K4]) {
+        assert.equal(serialized.includes(key), false, 'Server API key leaked');
+      }
+    }
+  );
+
+  // All 4 keys rate-limited -> second round starts again at key #1 (wrap), then gives up.
+  const seenAuthAll429 = [];
+  await withMockedEnvAndFetch(
+    { NVIDIA_API_KEYS: `${K1}, ${K2}, ${K3}, ${K4}` },
+    async (_url, init) => {
+      seenAuthAll429.push(init.headers.Authorization);
+      return new Response(JSON.stringify({ error: 'Rate limit (40rpm)' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    async () => {
+      const out = await handler({
+        req: {
+          method: 'POST',
+          headers: {},
+          body: { messages: [{ role: 'user', content: 'Hi' }], stream: false },
+        },
+        res: createMockRes(),
+        log,
+        error: log,
+      });
+      assert.equal(out.status, 429);
+      assert.deepEqual(seenAuthAll429, [
+        `Bearer ${K1}`,
+        `Bearer ${K2}`,
+        `Bearer ${K3}`,
+        `Bearer ${K4}`,
+        `Bearer ${K1}`,
+        `Bearer ${K2}`,
+        `Bearer ${K3}`,
+        `Bearer ${K4}`,
+      ]);
     }
   );
 });

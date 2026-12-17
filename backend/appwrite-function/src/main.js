@@ -1,6 +1,9 @@
 // Appwrite Function (Node.js 18+) — NVIDIA NIM / OpenAI-Compatible AI Proxy
 // Environment Variables in Appwrite Console:
 //   NVIDIA_API_KEY       = nvapi-xxxxxxxxxxxxxxxx (Default server key; used only when user has no key or after user keys fail over)
+//   NVIDIA_API_KEYS      = optional pool of default server keys, comma/newline separated (e.g. "key1,key2,key3,key4").
+//                           Failover order is 1 -> 2 -> 3 -> 4 -> back to 1 on HTTP 401/403/429 (rate limit 40rpm etc).
+//   UPSTREAM_API_KEYS    = optional pool of alternative upstream API keys (same format, checked before legacy single key)
 //   UPSTREAM_API_KEY     = optional alternative upstream API key (fallback to NVIDIA_API_KEY)
 //   AUTH_API_URL         = optional https://api.yourdomain.com (cPanel/auth backend for per-user encrypted API keys — priority #1)
 //   AUTH_BRIDGE_SECRET   = optional shared secret sent as X-Bridge-Secret to AUTH_API_URL/auth/api-keys/resolve
@@ -735,6 +738,10 @@ function resolveAuthApiUrl() {
 
 const SAFE_API_KEY_RE = /^[\x21-\x7e]{8,512}$/;
 const ROTATABLE_UPSTREAM_STATUSES = new Set([401, 403, 429]);
+const MAX_SERVER_KEYS = 10;
+// Key #1..#N rotate on 401/403/429, then wrap back to key #1 for one extra
+// round before giving up (so 4 keys = up to 8 attempts per request).
+const KEY_FAILOVER_ROUNDS = 2;
 
 function isAllowClientApiKeyEnabled() {
   const raw = getEnv('ALLOW_CLIENT_API_KEY').toLowerCase();
@@ -774,11 +781,13 @@ function parseClientSuppliedKeys(rawHeader) {
  * Builds a deduplicated, strictly ordered upstream API key pool:
  *   1. Authenticated user's saved account keys (user-login)
  *   2. Caller-supplied X-Upstream-Api-Key header keys (client-header, when enabled)
- *   3. Server default key (server-default / server-fallback, unless REQUIRE_USER_API_KEY is true)
+ *   3. Server key pool in order (server-default for the first, server-fallback for the rest,
+ *      unless REQUIRE_USER_API_KEY is true). Server pool may hold up to MAX_SERVER_KEYS keys.
  */
 function buildPrioritizedKeyPool({
   userKeys = [],
   clientKeys = [],
+  serverKeys = [],
   serverKey = '',
   allowClientKey = true,
   requireUserKey = false,
@@ -803,19 +812,72 @@ function buildPrioritizedKeyPool({
     }
   }
 
-  const cleanServerKey = typeof serverKey === 'string' ? serverKey.trim() : '';
-  if (!requireUserKey && cleanServerKey && !seen.has(cleanServerKey)) {
-    entries.push({
-      key: cleanServerKey,
-      source: entries.length > 0 || hadUserLookup ? 'server-fallback' : 'server-default',
-    });
+  const rawServerKeys = [
+    ...(Array.isArray(serverKeys) ? serverKeys : []),
+    ...(typeof serverKey === 'string' && serverKey.trim() ? [serverKey] : []),
+  ];
+  const serverPool = normalizeServerKeys(rawServerKeys);
+  if (!requireUserKey) {
+    const serverSource =
+      entries.length > 0 || hadUserLookup ? 'server-fallback' : 'server-default';
+    for (const key of serverPool) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({ key, source: serverSource });
+    }
   }
 
   return entries;
 }
 
+/**
+ * Splits a comma/newline/semicolon separated env value into a raw key list.
+ */
+function splitEnvKeyList(raw) {
+  return String(raw || '')
+    .split(/[,;\n\r]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Normalizes operator-configured server keys: the 8-char minimum of
+ * SAFE_API_KEY_RE is intentionally not enforced here so short local keys
+ * (e.g. "ollama") keep working; blank/whitespace/control values are dropped.
+ */
+function normalizeServerKeys(values) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(values)) return out;
+  for (const raw of values) {
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (!key || key.length > 512 || /[\s\x00-\x1f]/.test(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= MAX_SERVER_KEYS) break;
+  }
+  return out;
+}
+
+/**
+ * Resolves the ordered server-side key pool:
+ *   UPSTREAM_API_KEYS -> NVIDIA_API_KEYS -> UPSTREAM_API_KEY -> NVIDIA_API_KEY
+ * (deduplicated, capped at MAX_SERVER_KEYS, invalid/unsafe values dropped).
+ */
+function resolveServerKeyList() {
+  return normalizeApiKeyList(
+    [
+      ...splitEnvKeyList(getEnv('UPSTREAM_API_KEYS')),
+      ...splitEnvKeyList(getEnv('NVIDIA_API_KEYS')),
+      getEnv('UPSTREAM_API_KEY'),
+      getEnv('NVIDIA_API_KEY'),
+    ],
+    MAX_SERVER_KEYS
+  );
+}
+
 async function resolveUpstreamKeyPool(req, log) {
-  const serverKey = getEnv('UPSTREAM_API_KEY') || getEnv('NVIDIA_API_KEY');
+  const serverKeys = resolveServerKeyList();
   const allowClientKey = isAllowClientApiKeyEnabled();
   const requireUserKey = getEnv('REQUIRE_USER_API_KEY').toLowerCase() === 'true';
   const authApi = resolveAuthApiUrl();
@@ -883,7 +945,7 @@ async function resolveUpstreamKeyPool(req, log) {
   const entries = buildPrioritizedKeyPool({
     userKeys,
     clientKeys,
-    serverKey,
+    serverKeys,
     allowClientKey,
     requireUserKey,
     hadUserLookup,
@@ -1238,7 +1300,8 @@ export default async ({ req, res, log, error }) => {
     const authApiConfigured = Boolean(getEnv('AUTH_API_URL'));
     const allowClientKey = isAllowClientApiKeyEnabled();
     const requireUserKey = getEnv('REQUIRE_USER_API_KEY').toLowerCase() === 'true';
-    const hasDefaultKey = Boolean(getEnv('UPSTREAM_API_KEY') || getEnv('NVIDIA_API_KEY'));
+    const hasDefaultKey = resolveServerKeyList().length > 0;
+    const serverKeyCount = resolveServerKeyList().length;
     return res.json(
       {
         ok: true,
@@ -1260,6 +1323,8 @@ export default async ({ req, res, log, error }) => {
           allowClientKey,
           requireUserKey,
           hasDefaultKey,
+          serverKeyCount,
+          failover: 'round-robin on HTTP 401/403/429',
         },
         supportsStreaming: typeof res.sendStream === 'function',
       },
@@ -1330,8 +1395,12 @@ export default async ({ req, res, log, error }) => {
     try {
       let lastStatus = 502;
       let lastErr = 'Failed to fetch models from upstream.';
-      for (let i = 0; i < effectiveEntries.length; i += 1) {
-        const entry = effectiveEntries[i];
+      const totalAttempts =
+        effectiveEntries.length > 1
+          ? effectiveEntries.length * KEY_FAILOVER_ROUNDS
+          : 1;
+      for (let attempt = 0; attempt < totalAttempts; attempt += 1) {
+        const entry = effectiveEntries[attempt % effectiveEntries.length];
         const authHeaders = entry.key ? { Authorization: `Bearer ${entry.key}` } : {};
         const modelsRes = await fetch(`${upstream.baseUrl}/models`, {
           method: 'GET',
@@ -1351,10 +1420,11 @@ export default async ({ req, res, log, error }) => {
           );
           if (
             ROTATABLE_UPSTREAM_STATUSES.has(modelsRes.status) &&
-            i + 1 < effectiveEntries.length
+            attempt + 1 < totalAttempts
           ) {
+            const nextEntry = effectiveEntries[(attempt + 1) % effectiveEntries.length];
             log(
-              `Models key #${i + 1} (${entry.source}) returned HTTP ${modelsRes.status}; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+              `Models key #${(attempt % effectiveEntries.length) + 1} (${entry.source}) returned HTTP ${modelsRes.status}; failing over to key #${((attempt + 1) % effectiveEntries.length) + 1} (${nextEntry.source}).`
             );
             continue;
           }
@@ -1445,11 +1515,13 @@ export default async ({ req, res, log, error }) => {
 
   let streamHandedOff = false;
   const watchdog = createIdleAbortWatchdog(chatTimeoutMs);
+  const chatTotalAttempts =
+    effectiveEntries.length > 1 ? effectiveEntries.length * KEY_FAILOVER_ROUNDS : 1;
   try {
     let upstreamRes = null;
     let activeSource = 'none';
-    for (let i = 0; i < effectiveEntries.length; i += 1) {
-      const entry = effectiveEntries[i];
+    for (let i = 0; i < chatTotalAttempts; i += 1) {
+      const entry = effectiveEntries[i % effectiveEntries.length];
       const activeKey = entry.key;
       activeSource = entry.source;
       watchdog.touch();
@@ -1469,12 +1541,10 @@ export default async ({ req, res, log, error }) => {
           `Upstream AI request failed (HTTP ${upstreamRes.status}).`
         );
 
-        if (
-          ROTATABLE_UPSTREAM_STATUSES.has(upstreamRes.status) &&
-          i + 1 < effectiveEntries.length
-        ) {
+        if (ROTATABLE_UPSTREAM_STATUSES.has(upstreamRes.status) && i + 1 < chatTotalAttempts) {
+          const nextEntry = effectiveEntries[(i + 1) % effectiveEntries.length];
           log(
-            `API key #${i + 1} (${entry.source}) returned HTTP ${upstreamRes.status}; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+            `API key #${(i % effectiveEntries.length) + 1} (${entry.source}) returned HTTP ${upstreamRes.status}; failing over to key #${((i + 1) % effectiveEntries.length) + 1} (${nextEntry.source}).`
           );
           continue;
         }
@@ -1491,10 +1561,11 @@ export default async ({ req, res, log, error }) => {
             const retryParsed = await readUpstreamJsonSafe(upstreamRes);
             if (
               ROTATABLE_UPSTREAM_STATUSES.has(upstreamRes.status) &&
-              i + 1 < effectiveEntries.length
+              i + 1 < chatTotalAttempts
             ) {
+              const nextEntry = effectiveEntries[(i + 1) % effectiveEntries.length];
               log(
-                `API key #${i + 1} (${entry.source}) returned HTTP ${upstreamRes.status} on retry; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+                `API key #${(i % effectiveEntries.length) + 1} (${entry.source}) returned HTTP ${upstreamRes.status} on retry; failing over to key #${((i + 1) % effectiveEntries.length) + 1} (${nextEntry.source}).`
               );
               continue;
             }
@@ -1586,5 +1657,6 @@ export {
   buildPrioritizedKeyPool,
   isAllowClientApiKeyEnabled,
   parseClientSuppliedKeys,
+  resolveServerKeyList,
   resolveUpstreamKeyPool,
 };
