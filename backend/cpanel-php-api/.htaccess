@@ -1,5 +1,11 @@
 Options -Indexes
 
+<IfModule mod_dir.c>
+    # Do not redirect /uploads -> /uploads/ (real directory would otherwise
+    # get a 301 and the API route would never be reached).
+    DirectorySlash Off
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 

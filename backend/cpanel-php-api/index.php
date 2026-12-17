@@ -259,7 +259,9 @@ function resolveUploadDir(array $config): string
     $configured = trim((string) ($config['upload_dir'] ?? ''));
     $base = $configured !== '' ? $configured : (__DIR__ . '/uploads');
     if (!is_dir($base)) {
-        mkdir($base, 0750, true);
+        // 0755: Apache must be able to traverse the directory (0750 breaks
+        // /uploads route lookups with core:crit permission errors).
+        mkdir($base, 0755, true);
     }
     $real = realpath($base);
     if ($real === false) {
@@ -330,6 +332,12 @@ if ($scriptDir !== '' && $scriptDir !== '/' && str_starts_with($requestPath, $sc
     $requestPath = substr($requestPath, strlen($scriptDir));
 }
 $route = '/' . ltrim($requestPath, '/');
+// Apache's DirectoryIndex redirects /collection -> /collection/ for real
+// directories (the uploads/ dir matches the API route). Normalize the trailing
+// slash so /uploads/ and /uploads resolve to the same route.
+if (strlen($route) > 1 && str_ends_with($route, '/')) {
+    $route = rtrim($route, '/');
+}
 // Normalize optional /api prefix if mounted at domain root
 if ($route === '/api') {
     $route = '/';
