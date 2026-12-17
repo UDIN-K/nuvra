@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -15,17 +15,25 @@ import {
   Image as ImageIcon,
   Loader2,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { NVIDIA_MODELS } from '../data/models';
 import type {
+  AiModeId,
   ArtifactItem,
   AttachmentFile,
   ChatMessage,
+  EffortLevel,
   NvidiaModel,
 } from '../types/chat';
+import {
+  EXPRESSION_ROTATE_INTERVAL_MS,
+  selectAssistantExpression,
+  type AssistantExpressionPhase,
+} from '../utils/assistantExpressions';
 import {
   extractTablesFromMarkdown,
   stripInlineMarkdown,
@@ -35,11 +43,15 @@ import { extractArtifacts, parseThinkTags } from '../utils/messageParser';
 import { getWebSearchSourceLabel, sanitizeWebUrl } from '../utils/webSearch';
 import { ExportMenu } from './ExportMenu';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { NuvraMark } from './NuvraMark';
 
 interface MessageItemProps {
   message: ChatMessage;
   models?: NvidiaModel[];
   theme?: 'light' | 'dark';
+  aiMode?: AiModeId;
+  effortLevel?: EffortLevel;
+  userPrompt?: string;
   isStreaming: boolean;
   isLastAssistant: boolean;
   onCopy: (text: string) => void;
@@ -56,6 +68,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   models = NVIDIA_MODELS,
   theme = 'light',
+  aiMode = 'standard',
+  effortLevel = 'medium',
+  userPrompt,
   isStreaming,
   isLastAssistant,
   onCopy,
@@ -88,8 +103,89 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const combinedReasoning = message.reasoning || parsedThink.reasoning;
   const answerContent = message.isError ? '' : parsedThink.answer;
   const displayError = message.streamError || (message.isError ? message.content : '');
+  const isResuming = Boolean(isStreaming && message.resumeStatus);
+  const isSearchingLive = Boolean(
+    isStreaming &&
+      (message.webSearchSearching ||
+        (message.webSearchQuery &&
+          message.webSearchResults === undefined &&
+          !message.webSearchWarning))
+  );
+  const isActivelyThinking = Boolean(
+    isStreaming &&
+      !isResuming &&
+      !message.webSearchSearching &&
+      (parsedThink.isThinking ||
+        (Boolean(combinedReasoning.trim()) && !answerContent.trim()))
+  );
+  const isWaitingForFirstToken = Boolean(
+    isStreaming &&
+      !answerContent &&
+      !displayError &&
+      !isSearchingLive &&
+      !isResuming &&
+      !isActivelyThinking
+  );
+
+  const liveExpressionPhase: AssistantExpressionPhase | null = isResuming
+    ? 'resuming'
+    : isSearchingLive
+    ? 'searching'
+    : isActivelyThinking
+    ? 'thinking'
+    : isWaitingForFirstToken
+    ? 'generating'
+    : null;
+
+  const [expressionTick, setExpressionTick] = useState(0);
+
+  useEffect(() => {
+    setExpressionTick(0);
+    if (!liveExpressionPhase || liveExpressionPhase === 'resuming') return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setExpressionTick((t) => t + 1);
+    }, EXPRESSION_ROTATE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [liveExpressionPhase, message.id]);
+
+  const liveExpression = useMemo(
+    () =>
+      liveExpressionPhase
+        ? selectAssistantExpression({
+            phase: liveExpressionPhase,
+            aiMode,
+            effortLevel,
+            seed: message.id,
+            tick: expressionTick,
+            userPrompt,
+            reasoningText: combinedReasoning,
+            resumeAttempt: message.resumeAttempt,
+            resumeStatus: message.resumeStatus,
+          })
+        : null,
+    [
+      liveExpressionPhase,
+      aiMode,
+      effortLevel,
+      message.id,
+      expressionTick,
+      userPrompt,
+      combinedReasoning,
+      message.resumeAttempt,
+      message.resumeStatus,
+    ]
+  );
   const hasTimeoutOrStreamError = Boolean(
-    displayError && /timed?\s*out|timeout|stream/i.test(displayError)
+    displayError &&
+      /timed?\s*out|timeout|stream|interrupted|dropped|gateway|504|502|524|ended before/i.test(
+        displayError
+      )
   );
   const canContinueFromThought = Boolean(
     onContinueFromThought &&
@@ -155,7 +251,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           }`}
         >
           {isEditing ? (
-            <div className="rounded-2xl border border-zinc-300 bg-white p-3 dark:border-zinc-700 dark:bg-[#1D2024]">
+            <div className="rounded-2xl border border-zinc-300 bg-white p-3 dark:border-white/[0.1] dark:bg-[#1A1D21]">
               <textarea
                 rows={3}
                 value={editDraft}
@@ -189,8 +285,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-1.5">
-              <div className="rounded-2xl bg-[#EEF0F3] px-4 py-3 text-[15px] leading-relaxed text-zinc-900 dark:bg-[#1E2126] dark:text-zinc-100">
+            <div className="space-y-1">
+              <div className="rounded-[20px] rounded-br-[6px] bg-[#EFEFF2] px-4 py-2.5 text-[15px] leading-[1.6] text-zinc-900 dark:bg-[#1E2127] dark:text-zinc-100">
                 {message.attachments && message.attachments.length > 0 && (
                   <div className="mb-2.5 flex flex-wrap gap-2">
                     {message.attachments.map((att) =>
@@ -298,7 +394,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     setIsEditing(true);
                   }}
                   aria-label="Edit prompt"
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
                 >
                   <Pencil className="h-3 w-3" />
                   <span>Edit</span>
@@ -315,18 +411,25 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     <article className="nuvra-msg-in group min-w-0 w-full space-y-3">
       {/* Assistant header label */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="font-serif text-sm font-medium text-zinc-900 dark:text-zinc-100">
-          Nuvra
+        <span className="inline-flex items-center gap-1.5">
+          <NuvraMark size="xs" />
+          <span className="font-serif text-sm font-medium text-zinc-900 dark:text-zinc-100">
+            Nuvra
+          </span>
         </span>
         {modelLabel && (
           <>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-600">
+              ·
+            </span>
             <span>{modelLabel}</span>
           </>
         )}
         {typeof message.durationMs === 'number' && !isStreaming && (
           <>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-600">
+              ·
+            </span>
             <span className="font-mono tabular-nums">
               {(message.durationMs / 1000).toFixed(1)}s
             </span>
@@ -339,7 +442,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         message.webSearchSearching ||
         safeWebSources.length > 0 ||
         message.webSearchWarning) && (
-        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/90 bg-zinc-50/80 transition-colors dark:border-zinc-800 dark:bg-zinc-900/50">
+        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/80 bg-white/80 transition-colors dark:border-white/[0.08] dark:bg-white/[0.025]">
           {isStreaming &&
           (message.webSearchSearching ||
             (message.webSearchQuery &&
@@ -350,9 +453,21 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
                 </span>
-                <span className="nuvra-text-shimmer truncate font-medium">
-                  Searching the web for &ldquo;{message.webSearchQuery || '…'}&rdquo;…
+                <span className="nuvra-text-shimmer min-w-0 truncate font-medium">
+                  {liveExpressionPhase === 'searching' && liveExpression
+                    ? liveExpression.text
+                    : 'searching the web'}{' '}
+                  for &ldquo;{message.webSearchQuery || '…'}&rdquo;
                 </span>
+                {liveExpressionPhase === 'searching' && liveExpression && (
+                  <span
+                    key={liveExpression.face}
+                    aria-hidden="true"
+                    className="nuvra-status-swap shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                  >
+                    {liveExpression.face}
+                  </span>
+                )}
               </div>
               <div className="h-[2px] w-full overflow-hidden bg-emerald-500/15 dark:bg-emerald-400/10">
                 <div className="nuvra-scan-bar" />
@@ -385,14 +500,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 )}
               </button>
               {sourcesOpen && (
-                <div className="nuvra-accordion-in space-y-2 border-t border-zinc-200/80 px-3.5 py-3 dark:border-zinc-800">
+                <div className="nuvra-accordion-in space-y-2 border-t border-zinc-200/75 bg-zinc-50/60 px-3.5 py-3 dark:border-white/[0.07] dark:bg-black/20">
                   {safeWebSources.map((src, idx) => (
                     <a
                       key={`${src.url}-${idx}`}
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block rounded-lg border border-zinc-200/80 bg-white px-3 py-2 transition-[transform,border-color,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-emerald-500/60 hover:bg-emerald-50/30 hover:shadow-xs dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-emerald-500/50 dark:hover:bg-emerald-950/20"
+                      className="block rounded-lg border border-zinc-200/80 bg-white px-3 py-2 transition-[transform,border-color,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-emerald-500/60 hover:bg-emerald-50/30 hover:shadow-xs dark:border-white/[0.07] dark:bg-[#141619] dark:hover:border-emerald-500/50 dark:hover:bg-emerald-950/20"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -441,14 +556,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
       {/* Collapsible Reasoning Trace */}
       {combinedReasoning && (
-        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/90 bg-zinc-50/80 transition-colors dark:border-zinc-800 dark:bg-zinc-900/50">
+        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/80 bg-white/80 transition-colors dark:border-white/[0.08] dark:bg-white/[0.025]">
           <button
             type="button"
             onClick={() => setThinkingOpen((o) => !o)}
             aria-expanded={thinkingOpen}
-            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
+            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
           >
-            <span className="flex items-center gap-2">
+            <span className="flex min-w-0 items-center gap-2">
               <ChevronRight
                 className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
                   thinkingOpen ? 'rotate-90 text-zinc-600 dark:text-zinc-200' : ''
@@ -456,35 +571,53 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               />
               <Brain
                 className={`h-3.5 w-3.5 shrink-0 ${
-                  parsedThink.isThinking && isStreaming
+                  isActivelyThinking
                     ? 'nuvra-brain-breathe text-emerald-600 dark:text-emerald-400'
+                    : isResuming && !answerContent.trim()
+                    ? 'text-amber-600 dark:text-amber-400'
                     : 'text-zinc-400 dark:text-zinc-500'
                 }`}
                 aria-hidden="true"
               />
-              <span
-                className={
-                  parsedThink.isThinking && isStreaming
-                    ? 'nuvra-text-shimmer font-medium'
-                    : undefined
-                }
-              >
-                {parsedThink.isThinking && isStreaming
-                  ? 'Thinking…'
-                  : 'Thought process'}
-              </span>
+              {isActivelyThinking && liveExpression ? (
+                <span
+                  key={`${liveExpression.text}|${liveExpression.face}`}
+                  data-testid="thinking-live-status"
+                  className="nuvra-status-swap inline-flex min-w-0 items-baseline gap-1.5"
+                >
+                  <span className="nuvra-text-shimmer truncate font-medium">
+                    {liveExpression.text}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`shrink-0 whitespace-nowrap font-mono text-[11px] font-medium tracking-tight ${
+                      effortLevel === 'max'
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {liveExpression.face}
+                  </span>
+                </span>
+              ) : (
+                <span>
+                  {isResuming && !answerContent.trim()
+                    ? 'Thinking paused · saved'
+                    : 'Thought process'}
+                </span>
+              )}
             </span>
-            <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-400">
               {reasoningWordCount} words
             </span>
           </button>
-          {parsedThink.isThinking && isStreaming && !thinkingOpen && (
+          {isActivelyThinking && !thinkingOpen && (
             <div className="h-[2px] w-full overflow-hidden bg-emerald-500/15 dark:bg-emerald-400/10">
               <div className="nuvra-scan-bar" />
             </div>
           )}
           {thinkingOpen && (
-            <div className="nuvra-accordion-in max-h-96 overflow-y-auto border-t border-zinc-200/80 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-zinc-800 dark:text-zinc-400">
+            <div className="nuvra-accordion-in max-h-96 overflow-y-auto border-t border-zinc-200/75 bg-zinc-50/70 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-white/[0.07] dark:bg-black/20 dark:text-zinc-400">
               {combinedReasoning}
             </div>
           )}
@@ -500,26 +633,77 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           theme={theme}
           onOpenArtifact={onOpenArtifact}
         />
-      ) : isStreaming && !displayError && !message.webSearchSearching ? (
+      ) : isWaitingForFirstToken && liveExpression ? (
         <div
           role="status"
-          aria-live="polite"
+          aria-live="off"
+          data-testid="assistant-live-status"
           className="nuvra-chip-in inline-flex items-center gap-2.5 py-1 text-sm text-zinc-500 dark:text-zinc-400"
         >
+          <span className="sr-only">Generating response</span>
           <span className="inline-flex items-center gap-1" aria-hidden="true">
             <span className="nuvra-typing-dot nuvra-dot-delay-1 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
             <span className="nuvra-typing-dot nuvra-dot-delay-2 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
             <span className="nuvra-typing-dot nuvra-dot-delay-3 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
           </span>
-          <span className="nuvra-text-shimmer font-medium">Generating response…</span>
+          <span
+            key={`${liveExpression.text}|${liveExpression.face}`}
+            className="nuvra-status-swap inline-flex items-baseline gap-1.5"
+          >
+            <span className="nuvra-text-shimmer font-medium">
+              {liveExpression.text}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`shrink-0 whitespace-nowrap font-mono text-[13px] font-medium tracking-tight ${
+                effortLevel === 'max'
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              {liveExpression.face}
+            </span>
+          </span>
         </div>
       ) : null}
+
+      {/* Live Auto-Reconnect / Chunk Continuation Banner */}
+      {isResuming && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="stream-resume-banner"
+          className="nuvra-chip-in overflow-hidden rounded-xl border border-amber-200/90 bg-amber-50/75 dark:border-amber-400/20 dark:bg-amber-950/30"
+        >
+          <div className="flex items-start gap-2 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+            <RefreshCw
+              className="mt-[1px] h-3.5 w-3.5 shrink-0 animate-spin text-amber-700 dark:text-amber-300"
+              aria-hidden="true"
+            />
+            <span className="nuvra-text-shimmer-amber min-w-0 font-medium leading-snug">
+              {message.resumeStatus}
+            </span>
+            {liveExpressionPhase === 'resuming' && liveExpression && (
+              <span
+                data-testid="resume-status-face"
+                aria-hidden="true"
+                className="ml-auto shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-amber-800 dark:text-amber-300"
+              >
+                {liveExpression.face}
+              </span>
+            )}
+          </div>
+          <div className="h-[2px] w-full overflow-hidden bg-amber-500/15 dark:bg-amber-400/10">
+            <div className="nuvra-scan-bar nuvra-scan-bar-amber" />
+          </div>
+        </div>
+      )}
 
       {/* Error / Partial Timeout Banner with Recovery Controls */}
       {displayError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50/75 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-200"
+          className="nuvra-chip-in rounded-xl border border-red-200 bg-red-50/75 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-200"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
@@ -528,7 +712,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               {hasTimeoutOrStreamError && (
                 <p className="text-xs leading-relaxed text-red-700/90 dark:text-red-300/90">
                   {combinedReasoning.trim()
-                    ? 'The model spent too long thinking and hit the proxy timeout, but your partial reasoning is preserved above.'
+                    ? message.resumeAttempt && message.resumeAttempt > 0
+                      ? `Auto-resume tried ${message.resumeAttempt} time${message.resumeAttempt === 1 ? '' : 's'} but the stream still timed out. All saved reasoning is preserved above.`
+                      : 'The model spent too long thinking and hit the proxy timeout, but your partial reasoning is preserved above.'
                     : 'The AI provider took too long before completing the response. Try lowering Effort or disabling Thinking for faster replies.'}
                 </p>
               )}
@@ -571,7 +757,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 key={artifact.id}
                 type="button"
                 onClick={() => onOpenArtifact(artifact)}
-                className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-emerald-600/50 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-800 dark:bg-[#1D2024] dark:hover:border-emerald-500/50 dark:hover:bg-zinc-800/80"
+                className="flex items-center gap-3 rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-emerald-600/50 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-[#1A1D21] dark:hover:border-emerald-500/50 dark:hover:bg-white/[0.05]"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
                   <Code2 className="h-4 w-4" />
@@ -625,7 +811,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 type="button"
                 onClick={handleCopyClick}
                 aria-label="Copy response"
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
               >
                 {copied ? (
                   <>
@@ -672,7 +858,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               type="button"
               onClick={onRegenerate}
               aria-label="Regenerate response"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Retry</span>

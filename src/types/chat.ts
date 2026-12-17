@@ -169,6 +169,9 @@ export interface ChatMessage {
   webSearchResults?: WebSearchResult[];
   webSearchWarning?: string;
   webSearchSearching?: boolean;
+  /** Transient live status while automatically reconnecting/continuing an interrupted stream. */
+  resumeStatus?: string;
+  resumeAttempt?: number;
   variants?: MessageVariant[];
   activeVariantIndex?: number;
 }

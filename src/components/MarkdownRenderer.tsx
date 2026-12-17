@@ -74,7 +74,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <blockquote
               key={idx}
-              className="rounded-xl border border-zinc-200/90 bg-zinc-100/70 px-4 py-3 text-sm [overflow-wrap:anywhere] break-words text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
+              className="rounded-xl border border-zinc-200/80 bg-zinc-100/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] break-words text-zinc-700 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-zinc-300"
             >
               {renderInline(block.text)}
             </blockquote>
@@ -122,10 +122,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           return (
             <div
               key={idx}
-              className="max-w-full overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800"
+              className="max-w-full overflow-x-auto rounded-xl border border-zinc-200/85 bg-white/60 dark:border-white/[0.08] dark:bg-white/[0.015]"
             >
-              <table className="w-full border-collapse text-left text-sm">
-                <thead className="bg-zinc-100/80 dark:bg-zinc-900/80">
+              <table className="w-full border-collapse text-left text-sm tabular-nums">
+                <thead className="bg-zinc-100/75 dark:bg-white/[0.04]">
                   <tr>
                     {block.headers.map((head, hIdx) => (
                       <th
@@ -411,8 +411,8 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
   };
 
   return (
-    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 text-zinc-100 dark:border-zinc-800">
-      <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/90 px-3.5 py-2 text-xs text-zinc-400">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-zinc-200/90 bg-[#111317] text-zinc-100 shadow-[0_2px_8px_-4px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-none">
+      <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#171A20] px-3.5 py-2 text-xs text-zinc-400">
         <span className="font-mono lowercase">{language || 'text'}</span>
         <div className="flex items-center gap-2">
           {artifact && onOpenArtifact && (
@@ -460,7 +460,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="[overflow-wrap:anywhere] break-words rounded-md bg-zinc-200/75 px-1.5 py-0.5 font-mono text-[13px] text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+          className="[overflow-wrap:anywhere] break-words rounded-[5px] border border-zinc-200/75 bg-zinc-100/90 px-1.5 py-[1px] font-mono text-[0.85em] text-zinc-900 dark:border-white/[0.08] dark:bg-white/[0.07] dark:text-zinc-100"
         >
           {tok.text}
         </code>

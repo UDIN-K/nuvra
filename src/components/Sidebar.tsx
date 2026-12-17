@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { Conversation } from '../types/chat';
 import { groupConversationsByDate } from '../utils/chatStorage';
+import { NuvraMark } from './NuvraMark';
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -129,19 +130,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onSelectConversation(conv.id);
             onCloseMobile();
           }}
-          className={`flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 pr-16 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 pr-20 text-left text-[13px] leading-snug transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 md:pr-2.5 md:group-hover:pr-20 md:group-focus-within:pr-20 ${
             isActive
-              ? 'bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-white'
-              : 'text-zinc-700 hover:bg-zinc-200/50 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-white'
+              ? 'bg-white font-medium text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-inset ring-zinc-200/80 dark:bg-white/[0.08] dark:text-white dark:shadow-none dark:ring-white/[0.07]'
+              : 'text-zinc-700 hover:bg-zinc-200/55 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white'
           }`}
         >
           {conv.pinned && (
-            <Pin className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Pin className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
           )}
           <span className="truncate">{conv.title}</span>
         </button>
 
-        <div className="absolute right-1 flex items-center gap-0.5 opacity-80 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
+        <div
+          className={`absolute right-1 flex items-center gap-0.5 rounded-r-lg pl-3 opacity-85 transition-opacity duration-150 focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 ${
+            isActive
+              ? 'bg-gradient-to-l from-white via-white/95 to-transparent dark:from-[#212327] dark:via-[#212327]/95'
+              : 'bg-gradient-to-l from-[#E8E9EC] via-[#E8E9EC]/95 to-transparent dark:from-[#1B1D21] dark:via-[#1B1D21]/95'
+          }`}
+        >
           <button
             type="button"
             onClick={(e) => {
@@ -150,7 +157,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`${conv.pinned ? 'Unpin' : 'Pin'} '${conv.title}'`}
             title={conv.pinned ? 'Unpin' : 'Pin'}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-300/70 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <Pin className="h-3 w-3" />
           </button>
@@ -163,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`Rename '${conv.title}'`}
             title="Rename"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-300/70 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <Pencil className="h-3 w-3" />
           </button>
@@ -175,7 +182,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label={`Delete '${conv.title}'`}
             title="Delete"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-300/70 hover:text-red-600 dark:hover:bg-zinc-700 dark:hover:text-red-400"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-red-100/80 hover:text-red-600 dark:text-zinc-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
           >
             <Trash2 className="h-3 w-3" />
           </button>
@@ -185,12 +192,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const sidebarBody = (
-    <div className="flex h-full w-[264px] flex-col border-r border-zinc-200 bg-[#F3F4F6] text-zinc-900 dark:border-zinc-800 dark:bg-[#17191C] dark:text-zinc-100">
-      {/* Brand + Collapse */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <span className="font-serif text-lg font-medium tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap shrink-0">
-          Nuvra
-        </span>
+    <div className="flex h-full w-[264px] flex-col border-r border-zinc-200/80 bg-[#F2F3F5] text-zinc-900 dark:border-white/[0.07] dark:bg-[#141619] dark:text-zinc-100">
+      {/* Brand + Collapse (aligned to exact h-14 header height) */}
+      <div className="flex h-14 shrink-0 items-center justify-between px-3.5">
+        <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
+          <NuvraMark size="sm" />
+          <span className="font-serif text-[17px] font-medium tracking-tight text-zinc-950 dark:text-zinc-50">
+            Nuvra
+          </span>
+        </div>
         <button
           type="button"
           onClick={isMobileOpen ? onCloseMobile : onToggleCollapse}
@@ -206,60 +216,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Primary Actions + Search */}
-      <div className="space-y-2 px-3 pb-3">
+      <div className="space-y-2.5 px-3 pb-3">
         <button
           type="button"
           onClick={() => {
             onNewChat();
             onCloseMobile();
           }}
-          className="flex w-full items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+          className="flex h-9 w-full items-center gap-2.5 rounded-xl border border-zinc-200/90 bg-white px-3 text-[13px] font-medium text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,transform] duration-150 hover:border-zinc-300 hover:bg-zinc-50/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-100 dark:shadow-none dark:hover:border-white/[0.14] dark:hover:bg-white/[0.08] whitespace-nowrap"
         >
-          <MessageSquarePlus className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <MessageSquarePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>New chat</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenPromptLibrary();
-            onCloseMobile();
-          }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
-        >
-          <BookOpen className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
-          <span>Prompt library</span>
-        </button>
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenPromptLibrary();
+              onCloseMobile();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <span>Prompt library</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenSkillLibrary();
-            onCloseMobile();
-          }}
-          className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2.5">
-            <Blocks className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
-            <span>Skill library</span>
-          </span>
-          <span className="font-mono text-[11px] font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
-            {installedSkillCount}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSkillLibrary();
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2.5">
+              <Blocks className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+              <span>Skill library</span>
+            </span>
+            <span className="font-mono text-[11px] font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
+              {installedSkillCount}
+            </span>
+          </button>
+        </div>
 
-        <div className="pt-0.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats"
-              aria-label="Search chats"
-              className="w-full rounded-lg border border-transparent bg-zinc-200/60 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-500 focus:border-zinc-300 focus:bg-white focus:outline-none dark:bg-zinc-800/70 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-700 dark:focus:bg-zinc-900"
-            />
-          </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search chats"
+            aria-label="Search chats"
+            className="h-8 w-full rounded-lg border border-zinc-200/75 bg-white/65 pl-8 pr-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 transition-[background-color,border-color,box-shadow] focus:border-zinc-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/15 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-white/[0.14] dark:focus:bg-white/[0.05]"
+          />
         </div>
       </div>
 
@@ -298,27 +308,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Bottom Utilities */}
-      <div className="border-t border-zinc-200 p-3 space-y-2 dark:border-zinc-800">
+      <div className="border-t border-zinc-200/80 px-2.5 py-2.5 space-y-1 dark:border-white/[0.07]">
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white"
         >
           <span className="flex items-center gap-2 whitespace-nowrap">
             {theme === 'dark' ? (
-              <Sun className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+              <Sun className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             ) : (
-              <Moon className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+              <Moon className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
             )}
             <span>Appearance</span>
           </span>
-          <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400 capitalize">
+          <span className="text-[11px] font-normal capitalize text-zinc-500 dark:text-zinc-400">
             {theme}
           </span>
         </button>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="flex items-center gap-1">
           <input
             ref={backupInputRef}
             type="file"
@@ -337,17 +347,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onExportBackup}
             aria-label="Export workspace backup as JSON"
             title="Export workspace JSON"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
           >
             <Download className="h-3 w-3 shrink-0" />
             <span>Export JSON</span>
           </button>
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px shrink-0 bg-zinc-200 dark:bg-white/[0.08]"
+          />
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
             aria-label="Import workspace backup JSON"
             title="Import & merge workspace JSON"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700/80 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.045] dark:hover:text-zinc-100 whitespace-nowrap"
           >
             <Upload className="h-3 w-3 shrink-0" />
             <span>Import JSON</span>

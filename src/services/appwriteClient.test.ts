@@ -513,4 +513,48 @@ test('readSseCompletionStream preserves partial reasoning if stream read rejects
   );
 });
 
+test('readSseCompletionStream flags silent EOF without [DONE] or finish_reason as truncated', async () => {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(
+          'data: {"choices":[{"delta":{"reasoning_content":"Half thought..."}}]}\n\n'
+        )
+      );
+      controller.close();
+    },
+  });
+
+  await assert.rejects(
+    () => readSseCompletionStream(stream, () => {}),
+    (err: unknown) => {
+      assert.ok(err instanceof StreamCompletionError);
+      assert.equal(err.isTimeout, true);
+      assert.equal(err.isTruncated, true);
+      assert.equal(err.partialReasoning, 'Half thought...');
+      return true;
+    }
+  );
+});
+
+test('readSseCompletionStream returns finishReason when stream hits length limit', async () => {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode(
+          'data: {"choices":[{"delta":{"content":"Cut off mid sentence"},"finish_reason":"length"}]}\n\n'
+        )
+      );
+      controller.close();
+    },
+  });
+
+  const res = await readSseCompletionStream(stream, () => {});
+  assert.equal(res.content, 'Cut off mid sentence');
+  assert.equal(res.finishReason, 'length');
+});
+
+
 

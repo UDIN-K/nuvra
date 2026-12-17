@@ -273,6 +273,7 @@ export interface ParsedCompletionChunk {
   contentDelta: string;
   reasoningDelta: string;
   done: boolean;
+  finishReason?: string;
   error?: string;
 }
 
@@ -309,10 +310,17 @@ export function parseSseLine(line: string): ParsedCompletionChunk {
         : typeof delta.reasoning === 'string'
         ? delta.reasoning
         : '';
+    const finishReason =
+      typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
     return {
       contentDelta: typeof delta.content === 'string' ? delta.content : '',
       reasoningDelta,
-      done: choice?.finish_reason === 'stop',
+      done:
+        finishReason === 'stop' ||
+        finishReason === 'length' ||
+        finishReason === 'tool_calls' ||
+        finishReason === 'content_filter',
+      finishReason,
     };
   } catch {
     return { contentDelta: '', reasoningDelta: '', done: false };
@@ -1043,18 +1051,24 @@ export class StreamCompletionError extends Error {
   partialContent: string;
   partialReasoning: string;
   isTimeout: boolean;
+  statusCode?: number;
+  isTruncated: boolean;
 
   constructor(
     message: string,
     partialContent = '',
     partialReasoning = '',
-    isTimeout = /timed?\s*out|timeout/i.test(message)
+    isTimeout = /timed?\s*out|timeout/i.test(message),
+    statusCode?: number,
+    isTruncated = false
   ) {
     super(message);
     this.name = 'StreamCompletionError';
     this.partialContent = partialContent;
     this.partialReasoning = partialReasoning;
     this.isTimeout = isTimeout;
+    this.statusCode = statusCode;
+    this.isTruncated = isTruncated;
   }
 }
 
@@ -1062,14 +1076,20 @@ export async function readSseCompletionStream(
   body: ReadableStream<Uint8Array>,
   onDelta: (content: string, reasoning: string) => void,
   hasImages = false
-): Promise<{ content: string; reasoning: string }> {
+): Promise<{ content: string; reasoning: string; finishReason?: string }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let content = '';
   let reasoning = '';
+  let sawAnyData = false;
+  let receivedDone = false;
+  let finishReason: string | undefined;
 
   const processLine = (line: string) => {
+    if (line.trim().startsWith('data:')) {
+      sawAnyData = true;
+    }
     const chunk = parseSseLine(line);
     if (chunk.error) {
       throw new StreamCompletionError(
@@ -1077,6 +1097,12 @@ export async function readSseCompletionStream(
         content,
         reasoning
       );
+    }
+    if (chunk.finishReason) {
+      finishReason = chunk.finishReason;
+    }
+    if (chunk.done) {
+      receivedDone = true;
     }
     if (chunk.contentDelta || chunk.reasoningDelta) {
       content += chunk.contentDelta;
@@ -1123,7 +1149,15 @@ export async function readSseCompletionStream(
     }
   }
 
-  return { content, reasoning };
+  if (!receivedDone && (sawAnyData || (!content && !reasoning))) {
+    const msg =
+      content || reasoning
+        ? 'Stream ended before completion (proxy timeout or interrupted connection).'
+        : 'Stream closed before sending any data.';
+    throw new StreamCompletionError(msg, content, reasoning, true, undefined, true);
+  }
+
+  return { content, reasoning, finishReason };
 }
 
 export async function runChatCompletion(
@@ -1135,7 +1169,7 @@ export async function runChatCompletion(
   maxTokens: number,
   handlers: StreamHandlers,
   options: CompletionOptions = {}
-): Promise<{ content: string; reasoning: string }> {
+): Promise<{ content: string; reasoning: string; finishReason?: string }> {
   const style = RESPONSE_STYLES.find((s) => s.id === options.styleId);
   const aiMode = AI_MODES.find((m) => m.id === (options.aiMode || 'standard'));
   const effort = EFFORT_LEVELS.find((e) => e.id === (options.effortLevel || 'medium'));
@@ -1229,7 +1263,16 @@ export async function runChatCompletion(
     } catch {
       if (errText) message = errText.slice(0, 200);
     }
-    throw new Error(formatCompletionError(message, hasImages));
+    const isTimeoutStatus =
+      response.status === 408 || response.status === 504 || response.status === 524;
+    throw new StreamCompletionError(
+      formatCompletionError(message, hasImages),
+      '',
+      '',
+      isTimeoutStatus,
+      response.status,
+      false
+    );
   }
 
   const contentType = response.headers.get('content-type') || '';

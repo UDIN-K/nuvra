@@ -828,13 +828,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const haloClass = (() => {
     if (isMaxEffort) {
-      return 'nuvra-halo-breathe bg-gradient-to-r from-amber-400/40 via-orange-400/30 to-emerald-400/35 dark:from-amber-400/30 dark:via-orange-400/20 dark:to-emerald-400/28';
+      return isGenerating
+        ? 'nuvra-halo-breathe bg-gradient-to-r from-amber-400/28 via-orange-300/18 to-emerald-400/24 dark:from-amber-400/24 dark:via-orange-400/14 dark:to-emerald-400/20'
+        : 'opacity-40 bg-gradient-to-r from-amber-400/18 via-amber-200/10 to-emerald-400/16 dark:from-amber-400/16 dark:via-orange-400/10 dark:to-emerald-400/14';
     }
     if (isGenerating || isDragging) {
-      return 'nuvra-halo-breathe bg-gradient-to-r from-emerald-400/35 via-teal-400/25 to-emerald-500/30 dark:from-emerald-400/28 dark:via-teal-400/20 dark:to-emerald-500/24';
+      return 'nuvra-halo-breathe bg-gradient-to-r from-emerald-400/24 via-teal-300/16 to-emerald-500/20 dark:from-emerald-400/22 dark:via-teal-400/14 dark:to-emerald-500/18';
     }
     if (isHighEffort) {
-      return 'opacity-55 bg-gradient-to-r from-emerald-400/22 via-amber-300/18 to-emerald-400/20 dark:from-emerald-400/18 dark:via-amber-400/14 dark:to-emerald-400/18';
+      return 'opacity-35 bg-gradient-to-r from-emerald-400/14 via-amber-300/10 to-emerald-400/12 dark:from-emerald-400/12 dark:via-amber-400/8 dark:to-emerald-400/12';
     }
     if (hasModeRim) {
       return activeModeVisual.haloClass;
@@ -857,7 +859,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Model parameters"
-          className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-4 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1053,7 +1055,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI mode"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(20rem,50dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(20rem,50dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             AI execution mode
@@ -1115,7 +1117,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ? 'Choose reasoning effort level'
               : 'Choose output depth level'
           }
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,52dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,52dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             {modelCapabilities.supportsReasoning ? 'Reasoning effort' : 'Output depth'}
@@ -1213,7 +1215,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose response style"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             Response style
@@ -1256,7 +1258,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Toggle active Hermes skills"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
@@ -1348,7 +1350,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI model"
-          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
+          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
           {models.length > 6 && (
             <div className="p-1 pb-1.5">
@@ -1480,10 +1482,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       {/* Soft mode-aware ambient halo behind composer */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute -inset-x-1.5 -inset-y-1 z-0 rounded-[24px] blur-lg transition-opacity duration-500 ${haloClass}`}
+        className={`pointer-events-none absolute -inset-x-0.5 inset-y-0 z-0 rounded-[22px] blur-md transition-opacity duration-500 ${haloClass}`}
       />
 
       {/* Main Composer Box with Animated Rim Shell */}
+      <div
+        className={`relative z-10 rounded-[20px] transition-[transform,box-shadow] duration-200 ${
+          isDragging
+            ? 'scale-[1.005] shadow-[0_12px_32px_-12px_rgba(16,185,129,0.28)]'
+            : hasActiveRim
+            ? 'shadow-[0_4px_20px_-8px_rgba(0,0,0,0.1)] dark:shadow-[0_10px_32px_-14px_rgba(0,0,0,0.75)]'
+            : 'shadow-[0_2px_14px_-4px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_30px_-14px_rgba(0,0,0,0.7)]'
+        }`}
+      >
       <div
         data-testid="composer-shell"
         data-effort={effortLevel}
@@ -1495,28 +1506,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`nuvra-composer-shell z-10 ${rimClass} ${
-          isDragging ? 'scale-[1.006] shadow-lg' : isMaxEffort ? 'shadow-md' : 'shadow-sm'
-        } ${
-          isMaxEffort
-            ? 'focus-within:ring-2 focus-within:ring-amber-500/25'
-            : hasModeRim
-            ? activeModeVisual.focusRingClass
-            : 'focus-within:ring-2 focus-within:ring-emerald-600/15'
-        }`}
+        className={`nuvra-composer-shell ${rimClass}`}
       >
         <div
-          className={`relative rounded-[16px] bg-white px-2.5 py-2.5 sm:p-3 transition-[background-color,box-shadow] duration-200 dark:bg-[#1D2024] ${
+          className={`relative z-10 rounded-[18px] bg-white px-2.5 pt-2.5 pb-2 sm:px-3.5 sm:pt-3 sm:pb-2.5 transition-[background-color,box-shadow] duration-200 dark:bg-[#1A1D21] ${
             hasActiveRim
-              ? 'ring-1 ring-inset ring-white/50 dark:ring-white/5'
-              : 'ring-1 ring-zinc-200 focus-within:ring-zinc-300 dark:ring-zinc-800 dark:focus-within:ring-zinc-700'
+              ? 'ring-1 ring-inset ring-white/60 dark:ring-white/[0.06]'
+              : 'ring-1 ring-inset ring-zinc-200 hover:ring-zinc-300 focus-within:ring-zinc-400/80 dark:ring-white/[0.09] dark:hover:ring-white/[0.15] dark:focus-within:ring-white/[0.22]'
           }`}
         >
           {igniteState && (
             <div
               key={igniteState.tick}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[16px]"
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[18px]"
             >
               <div
                 className={`nuvra-ignite-bar ${getIgniteGradientClass(igniteState.tone)}`}
@@ -1719,10 +1722,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder="How can I help you today?"
+          placeholder={centered ? 'How can I help you today?' : 'Ask a follow-up…'}
           aria-label="Message prompt"
           className={`max-h-[220px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] leading-relaxed text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500 ${
-            centered ? 'min-h-[76px]' : 'min-h-[38px]'
+            centered ? 'min-h-[68px]' : 'min-h-[34px]'
           }`}
         />
 
@@ -1749,7 +1752,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           />
         )}
 
-        <div className="mt-2 space-y-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800/80">
+        <div className="mt-2 space-y-1.5 border-t border-zinc-100/90 pt-2 dark:border-white/[0.06]">
           {/* Row 1: AI Configuration Controls (single horizontal strip so composer height never jumps) */}
           <div className="flex flex-nowrap items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar">
             <button
@@ -1814,12 +1817,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap shrink-0 ${
                 isMaxEffort
-                  ? 'nuvra-sheen-max bg-gradient-to-r from-amber-100 via-orange-50 to-emerald-50 font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/70 shadow-2xs hover:from-amber-200/80 hover:to-emerald-100/70 focus-visible:ring-amber-500 dark:from-amber-950/80 dark:via-orange-950/55 dark:to-emerald-950/60 dark:text-amber-100 dark:ring-amber-400/55'
+                  ? 'nuvra-sheen-max bg-gradient-to-r from-amber-100/90 via-amber-50 to-emerald-50/80 font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/55 hover:from-amber-100 hover:to-emerald-50 focus-visible:ring-amber-500 dark:from-amber-500/18 dark:via-amber-400/12 dark:to-emerald-500/14 dark:text-amber-200 dark:ring-amber-400/35'
                   : isHighEffort
-                  ? 'bg-emerald-50/90 text-emerald-800 ring-1 ring-inset ring-emerald-500/25 hover:bg-emerald-100/75 focus-visible:ring-emerald-600 dark:bg-emerald-950/55 dark:text-emerald-200 dark:ring-emerald-400/25'
+                  ? 'bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 focus-visible:ring-emerald-600 dark:bg-emerald-400/12 dark:text-emerald-300 dark:hover:bg-emerald-400/18'
                   : effortLevel !== 'medium' || openMenu === 'effort'
-                  ? 'bg-zinc-100 text-zinc-900 focus-visible:ring-emerald-600 dark:bg-zinc-800 dark:text-zinc-100'
-                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  ? 'bg-zinc-100 text-zinc-900 focus-visible:ring-emerald-600 dark:bg-white/[0.08] dark:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100'
               }`}
             >
               <span
@@ -2027,37 +2030,45 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     : 'Web Search Off — click to enable Auto search';
                 const modeClass =
                   resolvedWebMode === 'on'
-                    ? 'bg-emerald-100/90 text-emerald-800 ring-1 ring-inset ring-emerald-500/30 hover:bg-emerald-200/70 dark:bg-emerald-950/75 dark:text-emerald-200 dark:ring-emerald-400/30 dark:hover:bg-emerald-950'
+                    ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/18 dark:bg-emerald-400/14 dark:text-emerald-300 dark:hover:bg-emerald-400/20'
                     : resolvedWebMode === 'auto'
-                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/15 hover:bg-emerald-100/70 dark:bg-emerald-950/45 dark:text-emerald-300 dark:ring-emerald-400/15 dark:hover:bg-emerald-950/70'
-                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
+                    ? 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100'
+                    : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-300';
                 return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWebSwitchTick((t) => t + 1);
-                      onToggleWebSearch();
-                    }}
-                    aria-label={modeAria}
-                    title={modeTitle}
-                    className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${modeClass}`}
-                  >
+                  <>
                     <span
-                      key={webSwitchTick}
-                      className={
-                        webSwitchTick > 0
-                          ? 'nuvra-pop-in inline-flex items-center gap-1 sm:gap-1.5'
-                          : 'inline-flex items-center gap-1 sm:gap-1.5'
-                      }
+                      aria-hidden="true"
+                      className="mx-0.5 hidden h-3.5 w-px shrink-0 bg-zinc-200/80 sm:inline-block dark:bg-white/[0.08]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWebSwitchTick((t) => t + 1);
+                        onToggleWebSearch();
+                      }}
+                      aria-label={modeAria}
+                      title={modeTitle}
+                      className={`inline-flex h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${modeClass}`}
                     >
-                      <Globe
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          webSwitchTick > 0 ? 'nuvra-spin-once' : ''
-                        }`}
-                      />
-                      <span>Web · {modeLabel}</span>
-                    </span>
-                  </button>
+                      <span
+                        key={webSwitchTick}
+                        className={
+                          webSwitchTick > 0
+                            ? 'nuvra-pop-in inline-flex items-center gap-1 sm:gap-1.5'
+                            : 'inline-flex items-center gap-1 sm:gap-1.5'
+                        }
+                      >
+                        <Globe
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            resolvedWebMode !== 'off'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : ''
+                          } ${webSwitchTick > 0 ? 'nuvra-spin-once' : ''}`}
+                        />
+                        <span>Web · {modeLabel}</span>
+                      </span>
+                    </button>
+                  </>
                 );
               })()}
 
@@ -2114,13 +2125,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   type="button"
                   onClick={onStop}
                   aria-label="Stop generating"
-                  className={`nuvra-stop-ring nuvra-pop-in inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-900 text-white transition-[background-color,transform] duration-150 hover:bg-zinc-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300 shrink-0 ${
+                  className={`nuvra-stop-ring nuvra-pop-in inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-zinc-900 text-white transition-[background-color,transform] duration-150 hover:bg-zinc-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200 shrink-0 ${
                     isMaxEffort
                       ? 'nuvra-stop-ring-max focus-visible:ring-amber-500'
                       : 'focus-visible:ring-emerald-600'
                   }`}
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3 w-3 fill-current" />
                 </button>
               ) : (
                 <button
@@ -2128,10 +2139,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   onClick={handleSubmit}
                   disabled={!canSend}
                   aria-label="Send message"
-                  className={`group inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-white transition-[background-color,transform,color,box-shadow] duration-150 active:scale-95 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none focus-visible:outline-none focus-visible:ring-2 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 shrink-0 ${
+                  className={`group inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-white transition-[background-color,transform,color,box-shadow] duration-150 active:scale-95 disabled:cursor-not-allowed disabled:bg-zinc-200/80 disabled:text-zinc-400 disabled:shadow-none focus-visible:outline-none focus-visible:ring-2 dark:disabled:bg-white/[0.07] dark:disabled:text-zinc-600 shrink-0 ${
                     isMaxEffort
-                      ? 'bg-amber-600 shadow-xs hover:bg-amber-700 focus-visible:ring-amber-500 dark:bg-amber-500 dark:text-zinc-950 dark:hover:bg-amber-400'
-                      : 'bg-emerald-600 shadow-xs hover:bg-emerald-700 focus-visible:ring-emerald-600'
+                      ? 'bg-amber-600 shadow-2xs hover:bg-amber-700 focus-visible:ring-amber-500 dark:bg-amber-400 dark:text-zinc-950 dark:hover:bg-amber-300'
+                      : 'bg-emerald-600 shadow-2xs hover:bg-emerald-700 focus-visible:ring-emerald-600'
                   }`}
                 >
                   <ArrowUp className="h-4 w-4 transition-transform duration-150 group-enabled:group-hover:-translate-y-0.5" />
@@ -2142,6 +2153,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -2172,10 +2184,10 @@ function getAiModeVisual(modeId: AiModeId) {
         tone: 'emerald' as ComposerTone,
         rimClass: 'nuvra-rim-emerald',
         haloClass:
-          'opacity-45 bg-gradient-to-r from-emerald-400/25 via-teal-300/15 to-emerald-400/20 dark:from-emerald-400/20 dark:via-teal-400/12 dark:to-emerald-400/18',
+          'opacity-30 bg-gradient-to-r from-emerald-400/18 via-teal-300/10 to-emerald-400/14 dark:from-emerald-400/15 dark:via-teal-400/8 dark:to-emerald-400/12',
         focusRingClass: 'focus-within:ring-2 focus-within:ring-emerald-600/20',
         buttonActiveClass:
-          'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20',
+          'bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:bg-emerald-400/12 dark:text-emerald-300 dark:hover:bg-emerald-400/18',
         popoverActiveClass:
           'bg-emerald-50/85 text-zinc-950 dark:bg-emerald-950/35 dark:text-white',
         iconBadgeActiveClass:
@@ -2188,10 +2200,10 @@ function getAiModeVisual(modeId: AiModeId) {
         tone: 'indigo' as ComposerTone,
         rimClass: 'nuvra-rim-indigo',
         haloClass:
-          'opacity-45 bg-gradient-to-r from-indigo-400/25 via-blue-300/15 to-indigo-500/20 dark:from-indigo-400/22 dark:via-blue-400/12 dark:to-indigo-500/18',
+          'opacity-30 bg-gradient-to-r from-indigo-400/18 via-blue-300/10 to-indigo-500/14 dark:from-indigo-400/15 dark:via-blue-400/8 dark:to-indigo-500/12',
         focusRingClass: 'focus-within:ring-2 focus-within:ring-indigo-500/20',
         buttonActiveClass:
-          'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-500/20 hover:bg-indigo-100/70 dark:bg-indigo-950/55 dark:text-indigo-300 dark:ring-indigo-400/25',
+          'bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/15 dark:bg-indigo-400/14 dark:text-indigo-300 dark:hover:bg-indigo-400/20',
         popoverActiveClass:
           'bg-indigo-50/85 text-zinc-950 dark:bg-indigo-950/40 dark:text-white',
         iconBadgeActiveClass:
@@ -2204,10 +2216,10 @@ function getAiModeVisual(modeId: AiModeId) {
         tone: 'teal' as ComposerTone,
         rimClass: 'nuvra-rim-teal',
         haloClass:
-          'opacity-45 bg-gradient-to-r from-teal-400/25 via-emerald-300/15 to-teal-500/20 dark:from-teal-400/22 dark:via-emerald-400/12 dark:to-teal-500/18',
+          'opacity-30 bg-gradient-to-r from-teal-400/18 via-emerald-300/10 to-teal-500/14 dark:from-teal-400/15 dark:via-emerald-400/8 dark:to-teal-500/12',
         focusRingClass: 'focus-within:ring-2 focus-within:ring-teal-600/20',
         buttonActiveClass:
-          'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-500/25 hover:bg-teal-100/70 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-400/25',
+          'bg-teal-500/10 text-teal-800 hover:bg-teal-500/15 dark:bg-teal-400/14 dark:text-teal-300 dark:hover:bg-teal-400/20',
         popoverActiveClass:
           'bg-teal-50/85 text-zinc-950 dark:bg-teal-950/40 dark:text-white',
         iconBadgeActiveClass:
@@ -2220,10 +2232,10 @@ function getAiModeVisual(modeId: AiModeId) {
         tone: 'sky' as ComposerTone,
         rimClass: 'nuvra-rim-sky',
         haloClass:
-          'opacity-45 bg-gradient-to-r from-sky-400/25 via-teal-300/15 to-emerald-400/20 dark:from-sky-400/22 dark:via-teal-400/12 dark:to-emerald-400/18',
+          'opacity-30 bg-gradient-to-r from-sky-400/18 via-teal-300/10 to-emerald-400/14 dark:from-sky-400/15 dark:via-teal-400/8 dark:to-emerald-400/12',
         focusRingClass: 'focus-within:ring-2 focus-within:ring-sky-500/20',
         buttonActiveClass:
-          'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-500/25 hover:bg-sky-100/70 dark:bg-sky-950/55 dark:text-sky-300 dark:ring-sky-400/25',
+          'bg-sky-500/10 text-sky-800 hover:bg-sky-500/15 dark:bg-sky-400/14 dark:text-sky-300 dark:hover:bg-sky-400/20',
         popoverActiveClass:
           'bg-sky-50/85 text-zinc-950 dark:bg-sky-950/40 dark:text-white',
         iconBadgeActiveClass:

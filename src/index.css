@@ -16,8 +16,27 @@
 
   html {
     font-family: var(--font-sans);
+    font-kerning: normal;
+    text-rendering: optimizeLegibility;
+    word-spacing: 0.025em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  .font-serif {
+    font-variation-settings: "opsz" 72, "SOFT" 40;
+    word-spacing: 0.01em;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    word-spacing: normal;
+    letter-spacing: -0.01em;
   }
 
   /* Subtle custom scrollbar matching refined studio UI */
@@ -97,12 +116,12 @@
 @keyframes nuvra-halo-breathe {
   0%,
   100% {
-    opacity: 0.48;
-    transform: scale(0.99);
+    opacity: 0.34;
+    transform: scale(0.995);
   }
   50% {
-    opacity: 0.85;
-    transform: scale(1.015);
+    opacity: 0.62;
+    transform: scale(1.008);
   }
 }
 
@@ -180,6 +199,17 @@
   from {
     opacity: 0;
     transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nuvra-status-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -281,11 +311,11 @@
 /* Composer animated luminous rim (0px layout shift via constant 2px padding) */
 .nuvra-composer-shell {
   position: relative;
-  border-radius: 18px;
+  border-radius: 20px;
   padding: 2px;
   overflow: hidden;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 260ms ease;
+  isolation: isolate;
+  clip-path: inset(0 round 20px);
 }
 
 .nuvra-composer-rim::before {
@@ -293,42 +323,47 @@
   position: absolute;
   left: 50%;
   top: 50%;
+  z-index: 0;
   width: max(220%, 640px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%) rotate(0deg);
   pointer-events: none;
   will-change: transform;
-  animation: nuvra-conic-spin var(--nuvra-rim-speed, 5.6s) linear infinite;
+  animation: nuvra-conic-spin var(--nuvra-rim-speed, 6.2s) linear infinite;
 }
 
 .nuvra-rim-max {
-  --nuvra-rim-speed: 3.4s;
-  background-color: rgba(245, 158, 11, 0.35);
+  --nuvra-rim-speed: 4.4s;
+  background-color: rgba(217, 119, 6, 0.22);
+}
+
+.dark .nuvra-rim-max {
+  background-color: rgba(251, 191, 36, 0.16);
 }
 
 .nuvra-rim-max::before {
   background: conic-gradient(
     from 0deg,
-    #f59e0b 0deg,
-    #ea580c 58deg,
-    #fde68a 112deg,
-    #10b981 178deg,
-    #059669 238deg,
-    #fbbf24 302deg,
-    #f59e0b 360deg
+    rgba(228, 228, 231, 0.78) 0deg,
+    rgba(245, 158, 11, 0.35) 55deg,
+    #d97706 112deg,
+    #f59e0b 154deg,
+    #10b981 218deg,
+    rgba(16, 185, 129, 0.28) 268deg,
+    rgba(228, 228, 231, 0.78) 360deg
   );
 }
 
 .dark .nuvra-rim-max::before {
   background: conic-gradient(
     from 0deg,
-    #fbbf24 0deg,
-    #fb923c 58deg,
-    #fef08a 112deg,
-    #34d399 178deg,
-    #10b981 238deg,
-    #fcd34d 302deg,
-    #fbbf24 360deg
+    rgba(63, 63, 70, 0.55) 0deg,
+    rgba(251, 191, 36, 0.28) 55deg,
+    #f59e0b 112deg,
+    #fde68a 154deg,
+    #34d399 218deg,
+    rgba(52, 211, 153, 0.24) 268deg,
+    rgba(63, 63, 70, 0.55) 360deg
   );
 }
 
@@ -712,16 +747,51 @@
 .dark .nuvra-text-shimmer {
   background: linear-gradient(
     90deg,
-    #a1a1aa 0%,
-    #a1a1aa 36%,
+    #b4b4bd 0%,
+    #b4b4bd 36%,
     #6ee7b7 50%,
-    #a1a1aa 64%,
-    #a1a1aa 100%
+    #b4b4bd 64%,
+    #b4b4bd 100%
   );
   background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.nuvra-text-shimmer-amber {
+  background: linear-gradient(
+    90deg,
+    #78350f 0%,
+    #78350f 34%,
+    #b45309 50%,
+    #78350f 66%,
+    #78350f 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: nuvra-text-shimmer 2s linear infinite;
+}
+
+.dark .nuvra-text-shimmer-amber {
+  background: linear-gradient(
+    90deg,
+    #fcd34d 0%,
+    #fcd34d 34%,
+    #fffbeb 50%,
+    #fcd34d 66%,
+    #fcd34d 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.nuvra-status-swap {
+  animation: nuvra-status-swap 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Indeterminate web search scan bar */
@@ -735,6 +805,14 @@
 
 .dark .nuvra-scan-bar {
   background: linear-gradient(90deg, transparent, #34d399, #6ee7b7, transparent);
+}
+
+.nuvra-scan-bar-amber {
+  background: linear-gradient(90deg, transparent, #f59e0b, #10b981, transparent);
+}
+
+.dark .nuvra-scan-bar-amber {
+  background: linear-gradient(90deg, transparent, #fbbf24, #34d399, transparent);
 }
 
 /* Rhythmic generating response dots */
@@ -772,7 +850,9 @@
   }
 
   .nuvra-text-shimmer,
-  .dark .nuvra-text-shimmer {
+  .dark .nuvra-text-shimmer,
+  .nuvra-text-shimmer-amber,
+  .dark .nuvra-text-shimmer-amber {
     background: none;
     -webkit-text-fill-color: currentColor;
   }

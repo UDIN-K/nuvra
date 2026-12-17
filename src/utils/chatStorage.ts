@@ -173,7 +173,9 @@ export function loadConversations(): Conversation[] {
       const webSearchMode = resolveWebSearchMode(c);
       const messages = Array.isArray(c.messages)
         ? c.messages.map((m) =>
-            m && m.webSearchSearching ? { ...m, webSearchSearching: false } : m
+            m && (m.webSearchSearching || m.resumeStatus)
+              ? { ...m, webSearchSearching: false, resumeStatus: undefined }
+              : m
           )
         : [];
       return {

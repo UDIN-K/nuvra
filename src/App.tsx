@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowUpRight,
   Brain,
   Check,
   Eye,
+  LayoutTemplate,
   LogIn,
   Menu,
+  Network,
   PanelLeft,
+  PenLine,
+  Scale,
   Settings,
   X,
   Zap,
@@ -19,6 +24,7 @@ import { AuthModal } from './components/AuthModal';
 import { ChatComposer } from './components/ChatComposer';
 import { ExportMenu } from './components/ExportMenu';
 import { MessageItem } from './components/MessageItem';
+import { NuvraMark } from './components/NuvraMark';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PromptLibraryModal } from './components/PromptLibraryModal';
 import { Sidebar } from './components/Sidebar';
@@ -62,6 +68,17 @@ import type {
   WebSearchMode,
   WebSearchResult,
 } from './types/chat';
+import {
+  MAX_AUTO_RESUME_ATTEMPTS,
+  MAX_REASONING_CARRY_CHARS,
+  buildAutoResumePlan,
+  classifyStreamInterruption,
+  detectIncompleteCompletion,
+  mergeResumedOutput,
+  sleepAbortable,
+  splitStreamOutput,
+  trimWithHeadTail,
+} from './utils/streamRecovery';
 import {
   createConversation,
   deriveChatTitle,
@@ -244,7 +261,7 @@ export default function App() {
     }
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', theme === 'dark' ? '#111315' : '#F9FAFB');
+      themeMeta.setAttribute('content', theme === 'dark' ? '#0E1012' : '#FAFAFA');
     }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -496,6 +513,7 @@ export default function App() {
       let resolvedSearchWarning = undefined as string | undefined;
       let latestContent = '';
       let latestReasoning = '';
+      let totalResumeAttempts = 0;
 
       const patchAssistantMessage = (
         patch: Partial<ChatMessage>,
@@ -615,48 +633,223 @@ export default function App() {
                 .slice(0, 10)}. You have completed your web search for this turn. Write your final answer directly without emitting <web_search> tags.`
             : undefined;
 
-          const roundResult = await runChatCompletion(
-            appwriteConfig,
-            historyForApi,
-            systemPrompt,
-            modelId,
-            temperature,
-            maxTokens,
-            {
-              signal: controller.signal,
-              onDelta: (fullContent, fullReasoning) => {
-                latestContent = fullContent;
-                latestReasoning = fullReasoning;
-                const suppressContent =
-                  canRequestMoreSearch && isPotentialSearchTagPrefix(fullContent);
-                patchAssistantMessage({
-                  ...(suppressContent ? {} : { content: fullContent }),
-                  reasoning: fullReasoning,
-                });
-                if (!suppressContent && isNearBottomRef.current) {
-                  requestAnimationFrame(() => {
-                    const el = threadScrollRef.current;
-                    if (el && isNearBottomRef.current) {
-                      el.scrollTop = el.scrollHeight;
+          let baseReasoning = '';
+          let baseAnswer = '';
+          let resumeAttempt = 0;
+          let stalledCount = 0;
+          let currentMessages = historyForApi;
+          let currentSystemPrompt = systemPrompt;
+          let currentEffort = effortLevel;
+          let currentThinking = extendedThinking;
+          let showingResumeBanner = false;
+          let roundResult = { content: '', reasoning: '' };
+
+          while (true) {
+            let attemptRawContent = '';
+            let attemptRawReasoning = '';
+            try {
+              const res = await runChatCompletion(
+                appwriteConfig,
+                currentMessages,
+                currentSystemPrompt,
+                modelId,
+                temperature,
+                maxTokens,
+                {
+                  signal: controller.signal,
+                  onDelta: (rawContent, rawReasoning) => {
+                    attemptRawContent = rawContent;
+                    attemptRawReasoning = rawReasoning;
+                    const split = splitStreamOutput(rawContent, rawReasoning);
+                    const merged = mergeResumedOutput(
+                      baseReasoning,
+                      baseAnswer,
+                      split.reasoning,
+                      split.answer
+                    );
+                    latestContent = merged.answer;
+                    latestReasoning = merged.reasoning;
+                    const suppressContent =
+                      resumeAttempt === 0 &&
+                      canRequestMoreSearch &&
+                      isPotentialSearchTagPrefix(merged.answer);
+                    const patch: Partial<ChatMessage> = {
+                      ...(suppressContent ? {} : { content: merged.answer }),
+                      reasoning: merged.reasoning,
+                    };
+                    if (showingResumeBanner) {
+                      showingResumeBanner = false;
+                      patch.resumeStatus = undefined;
                     }
-                  });
+                    patchAssistantMessage(patch);
+                    if (!suppressContent && isNearBottomRef.current) {
+                      requestAnimationFrame(() => {
+                        const el = threadScrollRef.current;
+                        if (el && isNearBottomRef.current) {
+                          el.scrollTop = el.scrollHeight;
+                        }
+                      });
+                    }
+                  },
+                },
+                {
+                  styleId,
+                  extendedThinking: currentThinking,
+                  activeSkills: skillsForRun,
+                  aiMode,
+                  effortLevel: currentEffort,
+                  modelCapabilities: resolvedCaps,
+                  userAuth: userAuthForProxy,
+                  webSearchToolInstruction: toolInstruction,
+                  webSearchQuery: resolvedSearchQuery || undefined,
+                  webSearchResults: resolvedSearchResults,
+                  webSearchWarning: resolvedSearchWarning,
                 }
-              },
-            },
-            {
-              styleId,
-              extendedThinking,
-              activeSkills: skillsForRun,
-              aiMode,
-              effortLevel,
-              modelCapabilities: resolvedCaps,
-              userAuth: userAuthForProxy,
-              webSearchToolInstruction: toolInstruction,
-              webSearchQuery: resolvedSearchQuery || undefined,
-              webSearchResults: resolvedSearchResults,
-              webSearchWarning: resolvedSearchWarning,
+              );
+
+              const split = splitStreamOutput(res.content, res.reasoning);
+              const merged = mergeResumedOutput(
+                baseReasoning,
+                baseAnswer,
+                split.reasoning,
+                split.answer
+              );
+              latestContent = merged.answer;
+              latestReasoning = merged.reasoning;
+              const chunkAddedChars =
+                Math.max(0, merged.reasoning.length - baseReasoning.length) +
+                Math.max(0, merged.answer.length - baseAnswer.length);
+
+              const maybeSearch = canRequestMoreSearch
+                ? extractModelSearchRequest(merged.answer)
+                : null;
+              const incompleteReason = detectIncompleteCompletion({
+                mergedReasoning: merged.reasoning,
+                mergedAnswer: merged.answer,
+                hasUnclosedThink: split.hasUnclosedThink,
+                finishReason: res.finishReason,
+                hasSearchRequest: Boolean(maybeSearch),
+                attempt: resumeAttempt,
+                maxAttempts: MAX_AUTO_RESUME_ATTEMPTS,
+                chunkAddedChars,
+              });
+
+              if (incompleteReason) {
+                resumeAttempt += 1;
+                totalResumeAttempts += 1;
+                stalledCount = 0;
+                baseReasoning = merged.reasoning;
+                baseAnswer = merged.answer;
+                const plan = buildAutoResumePlan({
+                  baseMessages: historyForApi,
+                  baseSystemPrompt: systemPrompt,
+                  baseEffort: effortLevel,
+                  baseExtendedThinking: extendedThinking,
+                  reasoningMode: resolvedCaps.reasoningMode,
+                  accumulatedReasoning: baseReasoning,
+                  accumulatedAnswer: baseAnswer,
+                  attempt: resumeAttempt,
+                  maxAttempts: MAX_AUTO_RESUME_ATTEMPTS,
+                  reason: incompleteReason,
+                });
+                currentMessages = plan.messages;
+                currentSystemPrompt = plan.systemPrompt;
+                currentEffort = plan.effortLevel;
+                currentThinking = plan.extendedThinking;
+                showingResumeBanner = true;
+                patchAssistantMessage({
+                  content: baseAnswer,
+                  reasoning: baseReasoning,
+                  resumeStatus: plan.statusLabel,
+                  resumeAttempt: totalResumeAttempts,
+                  streamError: undefined,
+                });
+                await sleepAbortable(plan.delayMs, controller.signal);
+                continue;
+              }
+
+              roundResult = { content: merged.answer, reasoning: merged.reasoning };
+              break;
+            } catch (attemptErr) {
+              if ((attemptErr as Error)?.name === 'AbortError' || controller.signal.aborted) {
+                throw attemptErr;
+              }
+              const rawPartialContent =
+                attemptErr instanceof StreamCompletionError
+                  ? attemptErr.partialContent || attemptRawContent
+                  : attemptRawContent;
+              const rawPartialReasoning =
+                attemptErr instanceof StreamCompletionError
+                  ? attemptErr.partialReasoning || attemptRawReasoning
+                  : attemptRawReasoning;
+              const split = splitStreamOutput(rawPartialContent, rawPartialReasoning);
+              const merged = mergeResumedOutput(
+                baseReasoning,
+                baseAnswer,
+                split.reasoning,
+                split.answer
+              );
+              const chunkAddedChars =
+                Math.max(0, merged.reasoning.length - baseReasoning.length) +
+                Math.max(0, merged.answer.length - baseAnswer.length);
+              latestContent = merged.answer;
+              latestReasoning = merged.reasoning;
+
+              const decision = classifyStreamInterruption(attemptErr, {
+                hasPartial: Boolean(merged.reasoning.trim() || merged.answer.trim()),
+                attempt: resumeAttempt,
+                maxAttempts: MAX_AUTO_RESUME_ATTEMPTS,
+                stalledCount,
+                chunkAddedChars,
+              });
+
+              if (!decision.shouldRetry) {
+                const msg =
+                  attemptErr instanceof Error
+                    ? attemptErr.message
+                    : 'Failed to reach Appwrite / NVIDIA NIM endpoint.';
+                throw new StreamCompletionError(
+                  msg,
+                  merged.answer,
+                  merged.reasoning,
+                  attemptErr instanceof StreamCompletionError ? attemptErr.isTimeout : undefined,
+                  attemptErr instanceof StreamCompletionError ? attemptErr.statusCode : undefined,
+                  attemptErr instanceof StreamCompletionError ? attemptErr.isTruncated : false
+                );
+              }
+
+              resumeAttempt += 1;
+              totalResumeAttempts += 1;
+              stalledCount = chunkAddedChars > 0 ? 0 : stalledCount + 1;
+              baseReasoning = merged.reasoning;
+              baseAnswer = merged.answer;
+              const plan = buildAutoResumePlan({
+                baseMessages: historyForApi,
+                baseSystemPrompt: systemPrompt,
+                baseEffort: effortLevel,
+                baseExtendedThinking: extendedThinking,
+                reasoningMode: resolvedCaps.reasoningMode,
+                accumulatedReasoning: baseReasoning,
+                accumulatedAnswer: baseAnswer,
+                attempt: resumeAttempt,
+                maxAttempts: MAX_AUTO_RESUME_ATTEMPTS,
+                reason: decision.reason,
+              });
+              currentMessages = plan.messages;
+              currentSystemPrompt = plan.systemPrompt;
+              currentEffort = plan.effortLevel;
+              currentThinking = plan.extendedThinking;
+              showingResumeBanner = true;
+              patchAssistantMessage({
+                content: baseAnswer,
+                reasoning: baseReasoning,
+                resumeStatus: plan.statusLabel,
+                resumeAttempt: totalResumeAttempts,
+                streamError: undefined,
+              });
+              await sleepAbortable(plan.delayMs, controller.signal);
             }
-          );
+          }
 
           const requestedQuery = canRequestMoreSearch
             ? extractModelSearchRequest(roundResult.content)
@@ -717,6 +910,8 @@ export default function App() {
               reasoning: result.reasoning,
               isError: false,
               streamError: undefined,
+              resumeStatus: undefined,
+              resumeAttempt: totalResumeAttempts || undefined,
               durationMs,
               webSearchSearching: false,
               webSearchQuery: resolvedSearchQuery || undefined,
@@ -785,6 +980,8 @@ export default function App() {
                 reasoning: savedReasoning || undefined,
                 isError: false,
                 streamError: undefined,
+                resumeStatus: undefined,
+                resumeAttempt: totalResumeAttempts || undefined,
                 webSearchSearching: false,
                 durationMs,
                 variants: nextVariants,
@@ -815,6 +1012,8 @@ export default function App() {
                 reasoning: savedReasoning || undefined,
                 isError: false,
                 streamError: errText,
+                resumeStatus: undefined,
+                resumeAttempt: totalResumeAttempts || undefined,
                 webSearchSearching: false,
                 durationMs,
                 variants: nextVariants,
@@ -843,6 +1042,8 @@ export default function App() {
               content: errText,
               isError: true,
               streamError: undefined,
+              resumeStatus: undefined,
+              resumeAttempt: totalResumeAttempts || undefined,
               webSearchSearching: false,
               durationMs,
               variants: nextVariants,
@@ -1009,10 +1210,9 @@ export default function App() {
     const parsed = parseThinkTags(last.content);
     const fullThought = (last.reasoning || parsed.reasoning || '').trim();
     const partialAnswer = !last.isError ? parsed.answer.trim() : '';
-    const tailThought =
-      fullThought.length > 4000
-        ? `…${fullThought.slice(-4000)}`
-        : fullThought;
+    const tailThought = fullThought
+      ? trimWithHeadTail(fullThought, MAX_REASONING_CARRY_CHARS)
+      : '';
 
     const continuationDigest = [
       tailThought ? `Preliminary reasoning notes:\n${tailThought}` : '',
@@ -1749,7 +1949,7 @@ export default function App() {
     .find((m) => m.role === 'assistant')?.id;
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden overscroll-none bg-[#F9FAFB] text-zinc-900 dark:bg-[#111315] dark:text-zinc-100">
+    <div className="flex h-dvh w-full overflow-hidden overscroll-none bg-[#FAFAFA] text-zinc-900 dark:bg-[#0E1012] dark:text-zinc-100">
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversation.id}
@@ -1775,13 +1975,19 @@ export default function App() {
       <div className="flex min-w-0 min-h-0 flex-1 overflow-hidden">
         <main className="relative flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
           {/* Top Workspace Bar */}
-          <header className="flex h-13 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-zinc-200/70 px-3 sm:px-4 dark:border-zinc-800/80">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <header
+            className={`z-10 flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 transition-colors duration-200 ${
+              isEmpty
+                ? 'border-b border-transparent bg-transparent'
+                : 'border-b border-zinc-200/70 bg-[#FAFAFA]/80 backdrop-blur-md dark:border-white/[0.06] dark:bg-[#0E1012]/80'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 md:hidden dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 md:hidden dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 shrink-0"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -1791,19 +1997,32 @@ export default function App() {
                   type="button"
                   onClick={() => setSidebarOpen(true)}
                   aria-label="Expand sidebar"
-                  className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 md:inline-flex dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+                  className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 md:inline-flex dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 shrink-0"
                 >
                   <PanelLeft className="h-4 w-4" />
                 </button>
               )}
 
-              <div className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
-                  {isEmpty ? 'New chat' : activeConversation.title}
+              {isEmpty ? (
+                <span
+                  className={`font-serif text-[16px] font-medium tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap ${
+                    sidebarOpen ? 'md:hidden' : 'inline-flex items-center gap-2'
+                  }`}
+                >
+                  {!sidebarOpen && <NuvraMark size="xs" className="hidden md:inline-flex" />}
+                  Nuvra
                 </span>
-                {activeModel && (
-                  <span className="hidden items-center gap-1.5 text-xs text-zinc-500 sm:inline-flex dark:text-zinc-400/90 whitespace-nowrap">
-                    <span>· {activeModel.name}</span>
+              ) : (
+                <div className="flex min-w-0 items-center gap-2 text-sm">
+                  <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                    {activeConversation.title}
+                  </span>
+                  {activeModel && (
+                    <span className="hidden items-center gap-1.5 text-xs text-zinc-500 sm:inline-flex dark:text-zinc-400 whitespace-nowrap">
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-600">
+                        ·
+                      </span>
+                      <span>{activeModel.name}</span>
                     {activeModelCapabilities.supportsReasoning && (
                       <span
                         title={
@@ -1851,7 +2070,8 @@ export default function App() {
                             : ''
                         }`}
                       >
-                        <span>· {activeEffort.name} effort</span>
+                        <span>·</span>
+                        <span>{activeEffort.name} effort</span>
                         {activeEffort.id === 'max' && (
                           <Zap className="h-3 w-3 fill-current" aria-hidden="true" />
                         )}
@@ -1859,7 +2079,8 @@ export default function App() {
                     ) : null}
                   </span>
                 )}
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1887,7 +2108,7 @@ export default function App() {
                 onClick={() => setAppwriteModalOpen(true)}
                 aria-label="Connection settings"
                 title="Connection & AI service settings"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 shrink-0"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -1897,7 +2118,7 @@ export default function App() {
                   type="button"
                   onClick={() => setAccountModalOpen(true)}
                   aria-label={`Account settings (${authSession.user.name})`}
-                  className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-[#1A1D21] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-2 rounded-lg border border-zinc-200/90 bg-white px-2 text-xs font-medium text-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-zinc-50 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-200 dark:shadow-none dark:hover:bg-white/[0.08] whitespace-nowrap shrink-0"
                 >
                   <span
                     className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-semibold text-white"
@@ -1914,9 +2135,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900 px-2.5 sm:px-3 text-xs font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-[background-color,transform] duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white whitespace-nowrap shrink-0"
                 >
-                  <LogIn className="h-3.5 w-3.5" />
+                  <LogIn className="hidden h-3.5 w-3.5 sm:block" />
                   <span>Sign in</span>
                 </button>
               )}
@@ -1976,32 +2197,33 @@ export default function App() {
 
           {/* Chat Viewport */}
           {isEmpty ? (
-            <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-6 sm:px-4 sm:py-8">
+            <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-8 sm:px-6 sm:py-10">
               <div
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-0 z-0 transition-opacity duration-700 ${
                   activeConversation.effortLevel === 'max'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_55%_42%_at_50%_46%,rgba(245,158,11,0.12),rgba(16,185,129,0.06)_48%,transparent_76%)] dark:bg-[radial-gradient(ellipse_55%_42%_at_50%_46%,rgba(251,191,36,0.10),rgba(16,185,129,0.05)_48%,transparent_76%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_50%_38%_at_50%_42%,rgba(217,119,6,0.08),rgba(16,185,129,0.04)_52%,transparent_76%)] dark:bg-[radial-gradient(ellipse_50%_38%_at_50%_42%,rgba(251,191,36,0.07),rgba(16,185,129,0.035)_52%,transparent_76%)]'
                     : activeConversation.effortLevel === 'high'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(16,185,129,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(52,211,153,0.07),transparent_72%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(16,185,129,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(52,211,153,0.055),transparent_72%)]'
                     : activeConversation.aiMode === 'agentic-code'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(99,102,241,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(129,140,248,0.08),transparent_72%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(99,102,241,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(129,140,248,0.06),transparent_72%)]'
                     : activeConversation.aiMode === 'research'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(14,165,233,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(56,189,248,0.08),transparent_72%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(14,165,233,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(56,189,248,0.06),transparent_72%)]'
                     : activeConversation.aiMode === 'architect'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(20,184,166,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(45,212,191,0.08),transparent_72%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(20,184,166,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(45,212,191,0.06),transparent_72%)]'
                     : activeConversation.aiMode === 'self-improve'
-                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(16,185,129,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(52,211,153,0.07),transparent_72%)]'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(16,185,129,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_46%_34%_at_50%_42%,rgba(52,211,153,0.055),transparent_72%)]'
                     : 'opacity-0'
                 }`}
               />
-              <div className="relative z-10 my-auto w-full max-w-3xl space-y-4 sm:space-y-6">
-                <div className="nuvra-fade-up space-y-1 text-center sm:space-y-1.5">
-                  <h1 className="font-serif text-2xl font-medium tracking-tight text-zinc-950 sm:text-4xl [text-wrap:balance] dark:text-zinc-50">
+              <div className="relative z-10 my-auto w-full max-w-[740px] space-y-5 sm:space-y-7">
+                <div className="nuvra-fade-up flex flex-col items-center text-center">
+                  <NuvraMark size="md" className="mb-3.5 sm:mb-4" />
+                  <h1 className="font-serif text-[28px] font-medium leading-[1.12] tracking-[-0.025em] text-zinc-950 sm:text-[40px] [text-wrap:balance] dark:text-zinc-50">
                     {getGreeting()}
                   </h1>
-                  <p className="text-xs text-zinc-500 sm:text-sm dark:text-zinc-400">
-                    Ask anything — write, code, analyze files, or build live previews
+                  <p className="mt-2 max-w-md text-[13px] leading-relaxed text-zinc-500 sm:text-sm dark:text-zinc-400">
+                    Ask anything — write, code, analyze files, or build live previews.
                   </p>
                 </div>
 
@@ -2057,27 +2279,49 @@ export default function App() {
                 />
 
                 {/* Starter Prompts */}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5">
-                  {STARTER_PROMPTS.map((item, idx) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() =>
-                        handleSend(item.prompt, [], item.recommendedModelId)
-                      }
-                      className={`nuvra-fade-up nuvra-stagger-${Math.min(
-                        idx + 1,
-                        4
-                      )} rounded-xl border border-zinc-200/90 bg-white/95 p-3 text-left transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-emerald-500/45 hover:bg-white hover:shadow-sm active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-zinc-800 dark:bg-[#17191C]/95 dark:hover:border-emerald-500/45 dark:hover:bg-[#1D2024]`}
-                    >
-                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        {item.title}
-                      </div>
-                      <div className="mt-0.5 text-xs leading-relaxed text-zinc-500 sm:mt-1 dark:text-zinc-400">
-                        {item.subtitle}
-                      </div>
-                    </button>
-                  ))}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+                  {STARTER_PROMPTS.map((item, idx) => {
+                    const StarterIcon =
+                      item.id === 'interactive-ui'
+                        ? LayoutTemplate
+                        : item.id === 'daily-writing-id'
+                        ? PenLine
+                        : item.id === 'reasoning-trace'
+                        ? Scale
+                        : Network;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          handleSend(item.prompt, [], item.recommendedModelId)
+                        }
+                        className={`nuvra-fade-up nuvra-stagger-${Math.min(
+                          idx + 1,
+                          4
+                        )} group flex h-full flex-col justify-start rounded-xl border border-zinc-200/80 bg-white/85 p-3.5 text-left transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:bg-white hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.07)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-white/[0.07] dark:bg-white/[0.025] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.045] dark:hover:shadow-none`}
+                      >
+                        <div className="flex w-full items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <StarterIcon
+                              className="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-colors group-hover:text-emerald-600 dark:text-zinc-500 dark:group-hover:text-emerald-400"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[13px] font-medium leading-snug text-zinc-900 dark:text-zinc-100">
+                              {item.title}
+                            </span>
+                          </div>
+                          <ArrowUpRight
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 opacity-0 -translate-x-0.5 translate-y-0.5 transition-[opacity,transform,color] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:text-zinc-700 group-hover:opacity-100 dark:group-hover:text-zinc-200"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p className="mt-1.5 pl-5.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                          {item.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -2087,16 +2331,25 @@ export default function App() {
                 <div
                   ref={threadScrollRef}
                   onScroll={handleThreadScroll}
-                  className="h-full overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 sm:px-4 sm:py-6"
+                  className="h-full overflow-y-auto overflow-x-hidden overscroll-contain px-3.5 pt-5 pb-6 sm:px-6 sm:pt-7 sm:pb-8"
                 >
-                  <div className="mx-auto w-full min-w-0 max-w-3xl space-y-6 sm:space-y-7">
-                    {activeConversation.messages.map((msg) => (
+                  <div className="mx-auto w-full min-w-0 max-w-[740px] space-y-6 sm:space-y-8">
+                    {activeConversation.messages.map((msg, msgIdx) => {
+                      const isMsgStreaming = streamingMessageId === msg.id;
+                      const prevMsg =
+                        isMsgStreaming && msgIdx > 0
+                          ? activeConversation.messages[msgIdx - 1]
+                          : undefined;
+                      return (
                       <MessageItem
                         key={msg.id}
                         message={msg}
                         models={models}
                         theme={theme}
-                        isStreaming={streamingMessageId === msg.id}
+                        aiMode={isMsgStreaming ? activeConversation.aiMode || 'standard' : undefined}
+                        effortLevel={isMsgStreaming ? activeConversation.effortLevel || 'medium' : undefined}
+                        userPrompt={prevMsg?.role === 'user' ? prevMsg.content : undefined}
+                        isStreaming={isMsgStreaming}
                         isLastAssistant={msg.id === lastAssistantId}
                         onCopy={handleCopyText}
                         onRegenerate={handleRegenerate}
@@ -2111,17 +2364,23 @@ export default function App() {
                             : undefined
                         }
                       />
-                    ))}
+                      );
+                    })}
                     <div ref={threadEndRef} className="h-2" />
                   </div>
                 </div>
+
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-[#FAFAFA] via-[#FAFAFA]/80 to-transparent dark:from-[#0E1012] dark:via-[#0E1012]/80"
+                />
 
                 {showScrollBottom && (
                   <button
                     type="button"
                     onClick={() => scrollToBottom('smooth')}
                     aria-label="Scroll to latest messages"
-                    className="nuvra-pop-in absolute bottom-3 left-1/2 z-20 inline-flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md backdrop-blur-xs transition-[transform,background-color,color] duration-150 hover:-translate-y-0.5 hover:bg-zinc-100 hover:text-zinc-950 active:scale-95 dark:border-zinc-700 dark:bg-[#1D2024]/95 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    className="nuvra-pop-in absolute bottom-2 left-1/2 z-20 inline-flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-zinc-200/90 bg-white/95 text-zinc-700 shadow-[0_4px_14px_rgba(0,0,0,0.14)] backdrop-blur-md transition-[transform,background-color,color] duration-150 hover:-translate-y-0.5 hover:bg-zinc-50 hover:text-zinc-950 active:scale-95 dark:border-white/[0.14] dark:bg-[#1E2127]/95 dark:text-zinc-200 dark:shadow-[0_6px_20px_rgba(0,0,0,0.72)] dark:hover:bg-[#272B33]"
                   >
                     <ArrowDown className="h-4 w-4" />
                   </button>
@@ -2129,8 +2388,8 @@ export default function App() {
               </div>
 
               {/* Pinned Bottom Composer */}
-              <div className="shrink-0 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent px-3 pt-1.5 pb-3 sm:px-4 sm:pt-2 sm:pb-4 dark:from-[#111315] dark:via-[#111315]">
-                <div className="mx-auto w-full min-w-0 max-w-3xl">
+              <div className="shrink-0 bg-[#FAFAFA] px-3 pt-1.5 pb-2.5 sm:px-6 sm:pt-2 sm:pb-3.5 dark:bg-[#0E1012]">
+                <div className="mx-auto w-full min-w-0 max-w-[740px]">
                   <ChatComposer
                     modelId={activeConversation.modelId}
                     models={models}
@@ -2180,7 +2439,7 @@ export default function App() {
                     onSend={(t, a) => handleSend(t, a)}
                     onStop={handleStop}
                   />
-                  <p className="mt-2 text-center text-[11px] text-zinc-400 dark:text-zinc-500">
+                  <p className="mt-2 text-center text-[11px] text-zinc-500 dark:text-zinc-400/80">
                     AI responses may make mistakes. Verify important information.
                   </p>
                 </div>
