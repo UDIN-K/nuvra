@@ -169,7 +169,9 @@ export interface CombinedPromptOptions {
   effortInstruction?: string;
   /** Optional model-specific thinking toggle directive (e.g. "detailed thinking on" or "/think"). */
   reasoningDirective?: string;
-  /** Optional live DuckDuckGo web search results context. */
+  /** Optional live web search tool instructions when auto/on web search is enabled. */
+  webSearchToolInstruction?: string;
+  /** Optional live web search results context. */
   webSearchContext?: string;
 }
 
@@ -208,9 +210,15 @@ export function buildCombinedSystemPrompt(
     parts.push('Think carefully step-by-step before giving your final answer.');
   }
 
+  if (options.webSearchToolInstruction?.trim()) {
+    parts.push(
+      `<web_search_tool>\n${options.webSearchToolInstruction.trim()}\n</web_search_tool>`
+    );
+  }
+
   if (options.webSearchContext?.trim()) {
     parts.push(
-      `<web_search_results provider="duckduckgo">\n${options.webSearchContext.trim()}\n</web_search_results>`
+      `<web_search_results>\n${options.webSearchContext.trim()}\n</web_search_results>`
     );
   }
 

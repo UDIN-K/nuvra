@@ -19,8 +19,8 @@ return [
     // Session lifetime in seconds (default: 30 days)
     'session_ttl_seconds' => 2592000,
 
-    // Max upload size in bytes (default: 10 MB)
-    'upload_max_bytes' => 10485760,
+    // Max upload size in bytes (default: 100 MB; also raise PHP upload_max_filesize/post_max_size in cPanel)
+    'upload_max_bytes' => 104857600,
 
     // Optional path outside public_html for storing uploaded files;
     // defaults to __DIR__ . '/uploads' if left empty.

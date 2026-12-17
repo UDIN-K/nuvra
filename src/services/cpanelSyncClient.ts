@@ -8,6 +8,11 @@ import type {
   UserApiKeyItem,
   UserApiKeyProvider,
 } from '../types/chat';
+import {
+  formatFileSize,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_UPLOAD_LABEL,
+} from '../utils/documentHelpers';
 
 export const LOCAL_USERS_STORAGE_KEY = 'nuvra_studio_local_users_v1';
 export const LOCAL_USER_SYNC_PREFIX = 'nuvra_studio_user_sync_v1_';
@@ -98,32 +103,103 @@ export function simpleLocalDigest(raw: string): string {
   return `loc_${(h2 >>> 0).toString(16)}${(h1 >>> 0).toString(16)}`;
 }
 
+export function normalizeCpanelBaseUrl(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('//')) return trimmed;
+  if (trimmed.startsWith('/')) {
+    return trimmed === '/' ? '/' : trimmed.replace(/\/+$/, '');
+  }
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(trimmed)) {
+    return `http://${trimmed}`.replace(/\/+$/, '');
+  }
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d+(?:\/|$))/.test(trimmed)) {
+    return `https://${trimmed}`.replace(/\/+$/, '');
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
 export function validateCpanelConfig(
   config: CpanelSyncConfig
 ): CpanelConfigValidationResult {
   if (config.mode === 'local-fallback') {
     return { valid: true };
   }
-  const url = config.apiBaseUrl.trim();
+  const url = normalizeCpanelBaseUrl(config.apiBaseUrl);
   if (!url) {
     return {
       valid: false,
       error: 'Enter your cPanel API base URL (e.g. https://yourdomain.com/api or /api).',
     };
   }
-  if (!/^(https?:\/\/.+|\/[a-zA-Z0-9._~/-]*)$/.test(url)) {
+  if (url.startsWith('/')) {
+    if (url.startsWith('//') || !/^\/[a-zA-Z0-9._~/-]*$/.test(url)) {
+      return {
+        valid: false,
+        error: 'Enter a valid https:// URL or relative /api path on your cPanel domain.',
+      };
+    }
+    return { valid: true };
+  }
+  if (/\s/.test(url)) {
+    return {
+      valid: false,
+      error: 'cPanel API URL cannot contain spaces.',
+    };
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return {
+        valid: false,
+        error: 'Enter a valid https:// URL or relative /api path on your cPanel domain.',
+      };
+    }
+    if (parsed.username || parsed.password) {
+      return {
+        valid: false,
+        error: 'cPanel API URL must not include a username or password.',
+      };
+    }
+    if (!parsed.hostname || (parsed.hostname !== 'localhost' && !parsed.hostname.includes('.'))) {
+      return {
+        valid: false,
+        error: 'Enter a valid domain name (e.g. https://api.yourdomain.com).',
+      };
+    }
+    return { valid: true };
+  } catch {
     return {
       valid: false,
       error: 'Enter a valid https:// URL or relative /api path on your cPanel domain.',
     };
   }
-  return { valid: true };
 }
 
 export function buildCpanelEndpoint(baseUrl: string, routePath: string): string {
-  const cleanBase = baseUrl.trim().replace(/\/+$/, '');
+  const cleanBase = normalizeCpanelBaseUrl(baseUrl).replace(/\/+$/, '');
   const cleanRoute = routePath.startsWith('/') ? routePath : `/${routePath}`;
   return `${cleanBase}${cleanRoute}`;
+}
+
+export function formatCpanelFetchError(
+  err: unknown,
+  targetUrl: string,
+  browserOrigin = typeof window !== 'undefined' ? window.location?.origin || '' : ''
+): string {
+  const raw =
+    err instanceof Error ? err.message : String(err || 'Unable to reach cPanel API.');
+  if (/networkerror|failed to fetch|load failed|cors/i.test(raw)) {
+    const cleanTarget = normalizeCpanelBaseUrl(targetUrl) || 'cPanel API';
+    if (browserOrigin.startsWith('https://') && cleanTarget.startsWith('http://')) {
+      return `Blocked mixed content reaching ${cleanTarget}. This app is served over HTTPS, so use https:// for your cPanel API URL.`;
+    }
+    const originHint = browserOrigin
+      ? ` Add '${browserOrigin}' to 'allowed_origins' in your cPanel config.php (without a trailing slash).`
+      : " Check that 'allowed_origins' in your cPanel config.php includes your frontend origin.";
+    return `CORS / Network blocked reaching ${cleanTarget}.${originHint}`;
+  }
+  return raw || 'Unable to reach cPanel API.';
 }
 
 export function validateLoginInput(input: {
@@ -284,7 +360,7 @@ export async function registerUser(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach cPanel auth endpoint.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -372,7 +448,7 @@ export async function loginUser(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach cPanel login endpoint.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -464,7 +540,7 @@ export async function updateUserProfile(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach cPanel profile endpoint.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -527,7 +603,7 @@ export async function changeUserPassword(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach cPanel password endpoint.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -587,14 +663,14 @@ export async function testCpanelHealth(
     if (!res.ok) {
       return { ok: false, message: `cPanel API responded with HTTP ${res.status}.` };
     }
-    return { ok: true, message: `cPanel API reachable (HTTP ${res.status}).` };
+    const data = (await res.json().catch(() => null)) as { uploadMaxBytes?: number } | null;
+    const maxBytes = typeof data?.uploadMaxBytes === 'number' ? data.uploadMaxBytes : 0;
+    const limitNote = maxBytes > 0 ? ` · max upload ${formatFileSize(maxBytes)}` : '';
+    return { ok: true, message: `cPanel API reachable (HTTP ${res.status}${limitNote}).` };
   } catch (err) {
     return {
       ok: false,
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Could not reach cPanel API endpoint.',
+      message: formatCpanelFetchError(err, config.apiBaseUrl),
     };
   }
 }
@@ -677,7 +753,7 @@ export async function pushWorkspaceSync(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Network error syncing to cPanel.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -744,7 +820,7 @@ export async function pullWorkspaceSync(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Network error pulling from cPanel.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -910,7 +986,7 @@ export async function listUserApiKeys(
       return {
         ok: false,
         keys: [],
-        error: err instanceof Error ? err.message : 'Network error loading API keys.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -971,7 +1047,7 @@ export async function addUserApiKeys(
       return {
         ok: false,
         keys: [],
-        error: err instanceof Error ? err.message : 'Network error saving API keys.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -1029,7 +1105,7 @@ export async function updateUserApiKey(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Network error updating API key.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -1087,7 +1163,7 @@ export async function deleteUserApiKey(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Network error deleting API key.',
+        error: formatCpanelFetchError(err, config.apiBaseUrl),
       };
     }
   }
@@ -1096,6 +1172,272 @@ export async function deleteUserApiKey(
   const next = records.filter((r) => r.id !== keyId);
   saveLocalApiKeyRecords(session.user.id, next, storage);
   return { ok: true };
+}
+
+// -----------------------------------------------------------------------------
+// User File Uploads (cPanel Disk Storage, up to 100 MB)
+// -----------------------------------------------------------------------------
+export interface CpanelUploadedFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  createdAt: number;
+}
+
+export interface UploadUserFileOptions {
+  onProgress?: (percent: number, loaded: number, total: number) => void;
+  timeoutMs?: number;
+}
+
+export function canUploadToCpanel(
+  config?: CpanelSyncConfig | null,
+  session?: AuthSession | null
+): boolean {
+  if (!config || !session) return false;
+  return (
+    config.mode === 'cpanel-api' &&
+    session.source === 'cpanel-api' &&
+    Boolean(config.apiBaseUrl.trim()) &&
+    Boolean(session.token.trim())
+  );
+}
+
+function mapUploadHttpError(status: number, serverMessage?: string): string {
+  const trimmed = serverMessage?.trim() || '';
+  if (status === 413) {
+    const guidance =
+      'Set upload_max_filesize = 100M and post_max_size = 105M in cPanel MultiPHP INI Editor (or .user.ini).';
+    if (trimmed) {
+      if (trimmed.includes('upload_max_filesize')) return trimmed;
+      const punctuated = /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+      return `${punctuated} ${guidance}`;
+    }
+    return `File exceeds the cPanel server upload limit. ${guidance}`;
+  }
+  if (trimmed) {
+    return trimmed;
+  }
+  if (status === 401) {
+    return 'Session expired. Sign in to cPanel again to upload files.';
+  }
+  return `Upload failed (HTTP ${status}).`;
+}
+
+function parseUploadResponseJson(raw: string): {
+  upload?: CpanelUploadedFile;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function uploadUserFile(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  file: File,
+  options: UploadUserFileOptions = {}
+): Promise<{ ok: boolean; upload?: CpanelUploadedFile; error?: string; status?: number }> {
+  if (!canUploadToCpanel(config, session)) {
+    return {
+      ok: false,
+      error: 'Connect and sign in to your cPanel API to upload files to hosting storage.',
+    };
+  }
+  const check = validateCpanelConfig(config);
+  if (!check.valid) return { ok: false, error: check.error };
+
+  if (file.size <= 0) {
+    return { ok: false, error: `${file.name} is empty and cannot be uploaded.` };
+  }
+  if (file.size > MAX_UPLOAD_FILE_BYTES) {
+    return {
+      ok: false,
+      error: `${file.name} exceeds the ${MAX_UPLOAD_LABEL} upload limit.`,
+    };
+  }
+
+  const endpoint = buildCpanelEndpoint(config.apiBaseUrl, '/uploads');
+  const formData = new FormData();
+  formData.append('file', file, file.name);
+
+  if (typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', endpoint, true);
+      xhr.timeout = options.timeoutMs ?? 600_000; // 10 min for 100 MB on slower uplinks
+      xhr.setRequestHeader('Authorization', `Bearer ${session.token}`);
+      xhr.setRequestHeader('Accept', 'application/json');
+
+      xhr.upload.onprogress = (event) => {
+        if (!options.onProgress) return;
+        const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+        const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((event.loaded / total) * 100))) : 0;
+        options.onProgress(pct, event.loaded, total);
+      };
+
+      xhr.onload = () => {
+        const data = parseUploadResponseJson(xhr.responseText || '');
+        if (xhr.status >= 200 && xhr.status < 300 && data.upload?.id) {
+          options.onProgress?.(100, file.size, file.size);
+          resolve({ ok: true, upload: data.upload, status: xhr.status });
+          return;
+        }
+        resolve({
+          ok: false,
+          status: xhr.status,
+          error: mapUploadHttpError(xhr.status, data.error),
+        });
+      };
+
+      xhr.onerror = () => {
+        resolve({
+          ok: false,
+          error: `${formatCpanelFetchError(new TypeError('NetworkError when attempting to fetch resource.'), config.apiBaseUrl)} Also confirm PHP upload limits allow this file size.`,
+        });
+      };
+
+      xhr.ontimeout = () => {
+        resolve({
+          ok: false,
+          error: 'Upload timed out. Check your connection or increase max_execution_time on cPanel.',
+        });
+      };
+
+      xhr.onabort = () => {
+        resolve({ ok: false, error: 'Upload was cancelled.' });
+      };
+
+      xhr.send(formData);
+    });
+  }
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        Accept: 'application/json',
+      },
+      body: formData,
+    });
+    const raw = await res.text();
+    const data = parseUploadResponseJson(raw);
+    if (!res.ok || !data.upload?.id) {
+      return {
+        ok: false,
+        status: res.status,
+        error: mapUploadHttpError(res.status, data.error),
+      };
+    }
+    options.onProgress?.(100, file.size, file.size);
+    return { ok: true, upload: data.upload, status: res.status };
+  } catch (err) {
+    return {
+      ok: false,
+      error: formatCpanelFetchError(err, config.apiBaseUrl),
+    };
+  }
+}
+
+export async function downloadUserUpload(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  uploadId: string,
+  filename: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!canUploadToCpanel(config, session)) {
+    return { ok: false, error: 'Sign in to cPanel to download stored files.' };
+  }
+  if (!/^upl_[a-f0-9]+$/i.test(uploadId)) {
+    return { ok: false, error: 'Invalid upload identifier.' };
+  }
+  const check = validateCpanelConfig(config);
+  if (!check.valid) return { ok: false, error: check.error };
+
+  try {
+    const res = await fetch(
+      buildCpanelEndpoint(config.apiBaseUrl, `/uploads/${encodeURIComponent(uploadId)}`),
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+        },
+      }
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        error:
+          (data as { error?: string })?.error || `Download failed (HTTP ${res.status}).`,
+      };
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename || 'download';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: formatCpanelFetchError(err, config.apiBaseUrl),
+    };
+  }
+}
+
+export async function deleteUserUpload(
+  config: CpanelSyncConfig,
+  session: AuthSession,
+  uploadId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!canUploadToCpanel(config, session)) {
+    return { ok: false, error: 'Sign in to cPanel to delete stored files.' };
+  }
+  if (!/^upl_[a-f0-9]+$/i.test(uploadId)) {
+    return { ok: false, error: 'Invalid upload identifier.' };
+  }
+  const check = validateCpanelConfig(config);
+  if (!check.valid) return { ok: false, error: check.error };
+
+  try {
+    const res = await fetch(
+      buildCpanelEndpoint(config.apiBaseUrl, `/uploads/${encodeURIComponent(uploadId)}`),
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        error:
+          (data as { error?: string })?.error || `Delete failed (HTTP ${res.status}).`,
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: formatCpanelFetchError(err, config.apiBaseUrl),
+    };
+  }
 }
 
 export const CPANEL_API_SPEC = `// Ready-to-deploy PHP 8+ / MySQL API included in /backend/cpanel-php-api/
@@ -1151,7 +1493,7 @@ PUT    /sync/state          (Header: Authorization: Bearer <token>)
   -> 200 { "ok": true, "updatedAt": number }
 
 GET    /uploads             (Header: Authorization: Bearer <token>)
-POST   /uploads             (Header: Authorization: Bearer <token>, multipart/form-data: file)
+POST   /uploads             (Header: Authorization: Bearer <token>, multipart/form-data: file, max 100 MB)
 GET    /uploads/{id}        (Header: Authorization: Bearer <token>)
 DELETE /uploads/{id}        (Header: Authorization: Bearer <token>)`;
 

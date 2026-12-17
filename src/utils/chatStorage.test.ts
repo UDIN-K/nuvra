@@ -7,6 +7,7 @@ import {
   CPANEL_SYNC_CONFIG_STORAGE_KEY,
   createConversation,
   DEFAULT_APPWRITE_FUNCTION_URL,
+  DEFAULT_CPANEL_API_URL,
   getDefaultAppwriteConfig,
   getDefaultCpanelSyncConfig,
   loadAppwriteConfig,
@@ -254,8 +255,9 @@ test('getDefaultCpanelSyncConfig, loadCpanelSyncConfig, and resetCpanelSyncConfi
     assert.equal(defaultWithEnv.autoSync, true);
 
     const defaultWithoutEnv = getDefaultCpanelSyncConfig({});
-    assert.equal(defaultWithoutEnv.mode, 'local-fallback');
-    assert.equal(defaultWithoutEnv.apiBaseUrl, '');
+    assert.equal(DEFAULT_CPANEL_API_URL, 'https://api.udink.xyz');
+    assert.equal(defaultWithoutEnv.mode, 'cpanel-api');
+    assert.equal(defaultWithoutEnv.apiBaseUrl, 'https://api.udink.xyz');
 
     // Empty storage uses build default
     assert.deepEqual(loadCpanelSyncConfig(withBuildEnv), defaultWithEnv);

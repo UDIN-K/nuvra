@@ -20,13 +20,31 @@ $config = require $configPath;
 // -----------------------------------------------------------------------------
 // CORS Enforcement (Explicit Origin Allowlist, Never '*' on Auth Endpoints)
 // -----------------------------------------------------------------------------
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-$allowedOrigins = is_array($config['allowed_origins'] ?? null)
-    ? $config['allowed_origins']
-    : [];
+$rawOrigin = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+$normalizedOrigin = strtolower(rtrim($rawOrigin, '/'));
+$rawAllowed = $config['allowed_origins'] ?? [];
+if (is_string($rawAllowed)) {
+    $rawAllowed = explode(',', $rawAllowed);
+}
+$allowedOrigins = [];
+if (is_array($rawAllowed)) {
+    foreach ($rawAllowed as $entry) {
+        if (!is_string($entry)) {
+            continue;
+        }
+        $clean = strtolower(rtrim(trim($entry), '/'));
+        if ($clean !== '' && $clean !== '*') {
+            $allowedOrigins[] = $clean;
+        }
+    }
+}
 
-if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
-    header("Access-Control-Allow-Origin: {$origin}");
+if (
+    $normalizedOrigin !== ''
+    && !preg_match('/[\r\n]/', $rawOrigin)
+    && in_array($normalizedOrigin, $allowedOrigins, true)
+) {
+    header("Access-Control-Allow-Origin: {$rawOrigin}");
     header('Vary: Origin');
 }
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -34,6 +52,7 @@ header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept, X-Bri
 header('X-Content-Type-Options: nosniff');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    header('Access-Control-Max-Age: 600');
     http_response_code(204);
     exit;
 }
@@ -249,6 +268,57 @@ function resolveUploadDir(array $config): string
     return $real;
 }
 
+function formatBytesLabel(int $bytes): string
+{
+    if ($bytes < 1024) {
+        return $bytes . ' B';
+    }
+    if ($bytes < 1048576) {
+        return round($bytes / 1024, 1) . ' KB';
+    }
+    if ($bytes < 1073741824) {
+        $mb = $bytes / 1048576;
+        return ($mb >= 100 ? (string) round($mb) : (string) round($mb, 1)) . ' MB';
+    }
+    return round($bytes / 1073741824, 2) . ' GB';
+}
+
+function parseIniBytes(string $raw): int
+{
+    $trimmed = trim($raw);
+    if ($trimmed === '' || $trimmed === '-1') {
+        return 0;
+    }
+    $unit = strtolower(substr($trimmed, -1));
+    $value = (float) $trimmed;
+    return match ($unit) {
+        'g' => (int) round($value * 1073741824),
+        'm' => (int) round($value * 1048576),
+        'k' => (int) round($value * 1024),
+        default => (int) round($value),
+    };
+}
+
+function resolveConfiguredUploadMaxBytes(array $config): int
+{
+    $raw = (int) ($config['upload_max_bytes'] ?? 104857600);
+    return max(1024, min(524288000, $raw));
+}
+
+function resolveEffectiveUploadMaxBytes(array $config): int
+{
+    $limit = resolveConfiguredUploadMaxBytes($config);
+    $iniUpload = parseIniBytes((string) (ini_get('upload_max_filesize') ?: ''));
+    $iniPost = parseIniBytes((string) (ini_get('post_max_size') ?: ''));
+    if ($iniUpload > 0) {
+        $limit = min($limit, $iniUpload);
+    }
+    if ($iniPost > 0) {
+        $limit = min($limit, $iniPost);
+    }
+    return $limit;
+}
+
 // -----------------------------------------------------------------------------
 // Route Resolution
 // -----------------------------------------------------------------------------
@@ -273,7 +343,11 @@ if ($route === '/api') {
 if ($method === 'GET' && ($route === '/health' || $route === '/')) {
     $pdo = getPdo($config);
     $pdo->query('SELECT 1');
-    sendJson(200, ['ok' => true, 'service' => 'nuvra-cpanel-php-api']);
+    sendJson(200, [
+        'ok' => true,
+        'service' => 'nuvra-cpanel-php-api',
+        'uploadMaxBytes' => resolveEffectiveUploadMaxBytes($config),
+    ]);
 }
 
 if ($method === 'POST' && $route === '/auth/register') {
@@ -718,22 +792,49 @@ if ($method === 'POST' && $route === '/uploads') {
     $pdo = getPdo($config);
     $auth = requireAuthenticatedUser($pdo);
 
+    $contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($contentLength > 0 && empty($_FILES) && empty($_POST)) {
+        $uploadMaxRaw = (string) (ini_get('upload_max_filesize') ?: 'unknown');
+        $postMaxRaw = (string) (ini_get('post_max_size') ?: 'unknown');
+        sendJson(413, [
+            'error' => "File exceeds the cPanel PHP upload limit (upload_max_filesize={$uploadMaxRaw}, post_max_size={$postMaxRaw}). Set upload_max_filesize = 100M and post_max_size = 105M in cPanel MultiPHP INI Editor (or .user.ini).",
+        ]);
+    }
+
     if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
         sendJson(422, ['error' => 'Missing multipart file field.']);
     }
 
     $file = $_FILES['file'];
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        sendJson(422, ['error' => 'File upload failed.']);
+    $uploadErr = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($uploadErr === UPLOAD_ERR_INI_SIZE || $uploadErr === UPLOAD_ERR_FORM_SIZE) {
+        $uploadMaxRaw = (string) (ini_get('upload_max_filesize') ?: 'unknown');
+        sendJson(413, [
+            'error' => "File exceeds PHP upload_max_filesize ({$uploadMaxRaw}). Set upload_max_filesize = 100M and post_max_size = 105M in cPanel MultiPHP INI Editor (or .user.ini).",
+        ]);
+    }
+    if ($uploadErr !== UPLOAD_ERR_OK) {
+        sendJson(422, ['error' => 'File upload failed (error code ' . $uploadErr . ').']);
     }
 
-    $maxBytes = (int) ($config['upload_max_bytes'] ?? 10485760);
+    $maxBytes = resolveConfiguredUploadMaxBytes($config);
     $sizeBytes = (int) ($file['size'] ?? 0);
-    if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
-        sendJson(422, ['error' => 'File size must be between 1 byte and ' . $maxBytes . ' bytes.']);
+    if ($sizeBytes <= 0) {
+        sendJson(422, ['error' => 'Uploaded file must not be empty.']);
+    }
+    if ($sizeBytes > $maxBytes) {
+        sendJson(413, [
+            'error' => 'File exceeds the maximum upload size of ' . formatBytesLabel($maxBytes) . '.',
+        ]);
     }
 
-    $originalName = basename((string) ($file['name'] ?? 'upload.bin'));
+    $tmpPath = (string) ($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        sendJson(422, ['error' => 'Invalid uploaded file payload.']);
+    }
+
+    $originalName = basename(str_replace(["\0", '\\'], ['', '/'], (string) ($file['name'] ?? 'upload.bin')));
+    $originalName = preg_replace('/[\x00-\x1F\x7F]+/', '', $originalName) ?: 'upload.bin';
     $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
     $allowedExtensions = [
         'png' => 'image/png',
@@ -741,52 +842,119 @@ if ($method === 'POST' && $route === '/uploads') {
         'jpeg' => 'image/jpeg',
         'webp' => 'image/webp',
         'gif' => 'image/gif',
+        'pdf' => 'application/pdf',
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'zip' => 'application/zip',
         'txt' => 'text/plain',
         'md' => 'text/markdown',
         'json' => 'application/json',
         'csv' => 'text/csv',
-        'pdf' => 'application/pdf',
+        'xml' => 'application/xml',
+        'yaml' => 'text/yaml',
+        'yml' => 'text/yaml',
+        'log' => 'text/plain',
+        'sql' => 'application/sql',
+        'ts' => 'text/typescript',
+        'tsx' => 'text/typescript',
+        'js' => 'text/javascript',
+        'jsx' => 'text/javascript',
+        'py' => 'text/x-python',
+        'css' => 'text/css',
+        'html' => 'text/html',
+        'htm' => 'text/html',
+        'svg' => 'image/svg+xml',
     ];
 
-    if (!array_key_exists($ext, $allowedExtensions)) {
+    if ($ext === '' || !array_key_exists($ext, $allowedExtensions)) {
         sendJson(422, ['error' => 'Unsupported file extension.']);
     }
 
+    $handle = fopen($tmpPath, 'rb');
+    if ($handle === false) {
+        sendJson(500, ['error' => 'Could not inspect uploaded file.']);
+    }
+    $headerBytes = (string) fread($handle, 8192);
+    fclose($handle);
+
     $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $detectedMime = (string) $finfo->file((string) $file['tmp_name']);
+    $detectedMime = strtolower((string) $finfo->file($tmpPath));
     $expectedMime = $allowedExtensions[$ext];
 
-    $textLike = in_array($ext, ['txt', 'md', 'json', 'csv'], true);
-    $mimeOk = $detectedMime === $expectedMime
-        || ($textLike && str_starts_with($detectedMime, 'text/'));
+    $rasterExts = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+    $zipExts = ['docx', 'xlsx', 'pptx', 'zip'];
+    $textExts = [
+        'txt', 'md', 'json', 'csv', 'xml', 'yaml', 'yml', 'log', 'sql',
+        'ts', 'tsx', 'js', 'jsx', 'py', 'css', 'html', 'htm', 'svg',
+    ];
+
+    $mimeOk = false;
+    if ($ext === 'pdf') {
+        $mimeOk = str_starts_with($headerBytes, '%PDF-') && $detectedMime === 'application/pdf';
+    } elseif (in_array($ext, $zipExts, true)) {
+        $hasPkMagic = str_starts_with($headerBytes, "PK\x03\x04") || str_starts_with($headerBytes, "PK\x05\x06");
+        $mimeOk = $hasPkMagic && in_array($detectedMime, [
+            $expectedMime,
+            'application/zip',
+            'application/x-zip-compressed',
+            'application/octet-stream',
+        ], true);
+    } elseif (in_array($ext, $rasterExts, true)) {
+        $mimeOk = $detectedMime === $expectedMime;
+    } elseif (in_array($ext, $textExts, true)) {
+        $hasNoNul = !str_contains($headerBytes, "\0");
+        $textMimeAllowed = str_starts_with($detectedMime, 'text/')
+            || in_array($detectedMime, [
+                'application/json',
+                'application/xml',
+                'application/javascript',
+                'application/x-javascript',
+                'application/sql',
+                'application/csv',
+                'application/x-ndjson',
+                'application/x-yaml',
+                'inode/x-empty',
+            ], true)
+            || ($ext === 'svg' && $detectedMime === 'image/svg+xml');
+        $mimeOk = $hasNoNul && $textMimeAllowed;
+    }
 
     if (!$mimeOk) {
-        sendJson(422, ['error' => 'File contents do not match allowed MIME type.']);
+        sendJson(422, ['error' => 'File contents do not match the allowed file type.']);
     }
 
     $uploadDir = resolveUploadDir($config);
     $uploadId = 'upl_' . bin2hex(random_bytes(8));
-    $storedName = $uploadId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+    // Store all uploads with an opaque non-executable .dat extension
+    $storedName = $uploadId . '_' . bin2hex(random_bytes(8)) . '.dat';
     $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
 
-    if (!move_uploaded_file((string) $file['tmp_name'], $destPath)) {
+    if (!move_uploaded_file($tmpPath, $destPath)) {
         sendJson(500, ['error' => 'Could not save uploaded file.']);
     }
 
     $createdAt = nowMs();
-    $ins = $pdo->prepare(
-        'INSERT INTO user_uploads (id, user_id, original_name, stored_name, mime_type, size_bytes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $ins->execute([
-        $uploadId,
-        $auth['user']['id'],
-        mb_substr($originalName, 0, 255),
-        $storedName,
-        $expectedMime,
-        $sizeBytes,
-        $createdAt,
-    ]);
+    try {
+        $ins = $pdo->prepare(
+            'INSERT INTO user_uploads (id, user_id, original_name, stored_name, mime_type, size_bytes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $uploadId,
+            $auth['user']['id'],
+            mb_substr($originalName, 0, 255),
+            $storedName,
+            $expectedMime,
+            $sizeBytes,
+            $createdAt,
+        ]);
+    } catch (Throwable $e) {
+        if (is_file($destPath)) {
+            @unlink($destPath);
+        }
+        sendJson(500, ['error' => 'Could not record uploaded file metadata.']);
+    }
 
     sendJson(201, [
         'upload' => [
@@ -835,10 +1003,43 @@ if (preg_match('#^/uploads/(upl_[a-f0-9]+)$#', $route, $m)) {
         if (!$isInsideBase || !is_file($targetPath)) {
             sendJson(404, ['error' => 'Stored file missing on disk.']);
         }
+        $storedMime = strtolower(trim((string) $row['mime_type']));
+        $activeMimes = [
+            'text/html',
+            'application/xhtml+xml',
+            'image/svg+xml',
+            'application/javascript',
+            'text/javascript',
+            'application/x-javascript',
+        ];
+        $safeMime = in_array($storedMime, $activeMimes, true)
+            ? 'text/plain; charset=utf-8'
+            : ($storedMime !== '' ? $storedMime : 'application/octet-stream');
+
+        $inlineSafeMimes = [
+            'image/png',
+            'image/jpeg',
+            'image/webp',
+            'image/gif',
+            'application/pdf',
+        ];
+        $disposition = in_array($safeMime, $inlineSafeMimes, true) ? 'inline' : 'attachment';
+
+        $rawName = basename((string) $row['original_name']);
+        $asciiFallback = preg_replace('/[\x00-\x1F\x7F"\\\\;]+/', '_', $rawName) ?: 'download';
+        $asciiFallback = preg_replace('/[^\x20-\x7E]+/', '_', $asciiFallback) ?: 'download';
+        $utf8Name = rawurlencode(preg_replace('/[\x00-\x1F\x7F]+/', '', $rawName) ?: 'download');
+        $diskSize = filesize($targetPath);
+        $length = $diskSize !== false ? (string) $diskSize : (string) $row['size_bytes'];
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('X-Content-Type-Options: nosniff');
         header('Content-Security-Policy: sandbox');
-        header('Content-Type: ' . (string) $row['mime_type']);
-        header('Content-Length: ' . (string) $row['size_bytes']);
-        header('Content-Disposition: inline; filename="' . rawurlencode((string) $row['original_name']) . '"');
+        header('Content-Type: ' . $safeMime);
+        header('Content-Length: ' . $length);
+        header("Content-Disposition: {$disposition}; filename=\"{$asciiFallback}\"; filename*=UTF-8''{$utf8Name}");
         readfile($targetPath);
         exit;
     }

@@ -10,6 +10,7 @@ import {
   PanelLeft,
   Settings,
   X,
+  Zap,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { AppwriteModal } from './components/AppwriteModal';
@@ -28,9 +29,11 @@ import {
   StreamCompletionError,
   fetchAvailableModels,
   runChatCompletion,
-  runDuckDuckGoSearch,
+  runWebSearch,
 } from './services/appwriteClient';
 import {
+  canUploadToCpanel,
+  downloadUserUpload,
   getLocalActiveApiKeys,
   getUserInitials,
   logoutUser,
@@ -56,6 +59,8 @@ import type {
   PromptTemplate,
   ResponseStyleId,
   SyncStateStatus,
+  WebSearchMode,
+  WebSearchResult,
 } from './types/chat';
 import {
   createConversation,
@@ -95,7 +100,16 @@ import {
   MAX_BACKUP_BYTES,
   parseWorkspaceBackup,
 } from './utils/workspaceBackup';
-import { buildSearchQueryFromPrompt } from './utils/webSearch';
+import {
+  buildSearchQueryFromPrompt,
+  buildWebSearchToolInstruction,
+  cycleWebSearchMode,
+  decideAutoWebSearch,
+  extractModelSearchRequest,
+  isPotentialSearchTagPrefix,
+  resolveWebSearchMode,
+  stripModelSearchTags,
+} from './utils/webSearch';
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
@@ -310,13 +324,15 @@ export default function App() {
         ? false
         : Boolean(activeConversation?.extendedThinking);
 
+    const inheritedWebMode = resolveWebSearchMode(activeConversation);
     const fresh = createConversation({
       modelId: inheritedModelId,
       styleId: activeConversation?.styleId || 'normal',
       aiMode: activeConversation?.aiMode || 'standard',
       effortLevel: inheritedEffort,
       extendedThinking: inheritedThinking,
-      webSearchEnabled: Boolean(activeConversation?.webSearchEnabled),
+      webSearchMode: inheritedWebMode,
+      webSearchEnabled: inheritedWebMode !== 'off',
       maxTokens: activeConversation?.maxTokens || 2048,
       activeSkillIds: activeConversation?.activeSkillIds || [],
     });
@@ -331,6 +347,7 @@ export default function App() {
     activeConversation?.aiMode,
     activeConversation?.effortLevel,
     activeConversation?.extendedThinking,
+    activeConversation?.webSearchMode,
     activeConversation?.webSearchEnabled,
     activeConversation?.maxTokens,
     activeConversation?.activeSkillIds,
@@ -391,7 +408,7 @@ export default function App() {
       aiMode: AiModeId,
       effortLevel: EffortLevel,
       extendedThinking: boolean,
-      webSearchEnabled: boolean,
+      webSearchMode: WebSearchMode,
       skillsForRun: HermesSkill[],
       existingAssistantToAppend?: ChatMessage,
       uiHistoryPrefix?: ChatMessage[]
@@ -401,7 +418,14 @@ export default function App() {
       const visibleHistory = uiHistoryPrefix ?? historyForApi;
       const latestUserPrompt =
         [...visibleHistory].reverse().find((m) => m.role === 'user')?.content || '';
-      const initialSearchQuery = webSearchEnabled
+      const shouldPreSearch =
+        webSearchMode === 'on' ||
+        (webSearchMode === 'auto' &&
+          decideAutoWebSearch(latestUserPrompt, {
+            aiMode,
+            recentMessages: visibleHistory,
+          }));
+      const initialSearchQuery = shouldPreSearch
         ? buildSearchQueryFromPrompt(latestUserPrompt, visibleHistory)
         : '';
 
@@ -432,6 +456,7 @@ export default function App() {
         createdAt: startedAt,
         sourceMode: appwriteConfig.mode,
         webSearchQuery: initialSearchQuery || undefined,
+        webSearchSearching: Boolean(shouldPreSearch && initialSearchQuery),
         variants: priorVariants.length > 0
           ? [
               ...priorVariants,
@@ -459,97 +484,210 @@ export default function App() {
       isNearBottomRef.current = true;
       requestAnimationFrame(() => scrollToBottom('auto'));
 
+      const maxSearchRounds = webSearchMode === 'off' ? 0 : 2;
+      const accumulatedResults: WebSearchResult[] = [];
+      const seenResultUrls = new Set<string>();
+      const seenResultTitles = new Set<string>();
+      const searchedQueries: string[] = [];
+      const searchedNormalized = new Set<string>();
+      let searchesPerformed = 0;
       let resolvedSearchQuery = initialSearchQuery;
       let resolvedSearchResults = undefined as ChatMessage['webSearchResults'];
       let resolvedSearchWarning = undefined as string | undefined;
       let latestContent = '';
       let latestReasoning = '';
 
-      try {
-        if (webSearchEnabled && initialSearchQuery) {
-          const searchRes = await runDuckDuckGoSearch(appwriteConfig, initialSearchQuery, {
-            maxResults: 5,
-            signal: controller.signal,
-            userAuth: userAuthForProxy,
-          });
-          resolvedSearchQuery = searchRes.query;
-          resolvedSearchResults = searchRes.results;
-          resolvedSearchWarning = searchRes.warning;
+      const patchAssistantMessage = (
+        patch: Partial<ChatMessage>,
+        syncVariantSearch = false
+      ) => {
+        updateConversation(convId, (conv) => ({
+          ...conv,
+          messages: conv.messages.map((m) => {
+            if (m.id !== assistantMsgId) return m;
+            const nextVariants =
+              syncVariantSearch && m.variants
+                ? m.variants.map((v, idx) =>
+                    idx === m.variants!.length - 1
+                      ? {
+                          ...v,
+                          webSearchQuery:
+                            'webSearchQuery' in patch ? patch.webSearchQuery : v.webSearchQuery,
+                          webSearchResults:
+                            'webSearchResults' in patch
+                              ? patch.webSearchResults
+                              : v.webSearchResults,
+                          webSearchWarning:
+                            'webSearchWarning' in patch
+                              ? patch.webSearchWarning
+                              : v.webSearchWarning,
+                        }
+                      : v
+                  )
+                : m.variants;
+            return { ...m, ...patch, variants: nextVariants };
+          }),
+        }));
+      };
 
-          updateConversation(convId, (conv) => ({
-            ...conv,
-            messages: conv.messages.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    webSearchQuery: resolvedSearchQuery,
-                    webSearchResults: resolvedSearchResults,
-                    webSearchWarning: resolvedSearchWarning,
-                    variants: m.variants
-                      ? m.variants.map((v, idx) =>
-                          idx === m.variants!.length - 1
-                            ? {
-                                ...v,
-                                webSearchQuery: resolvedSearchQuery,
-                                webSearchResults: resolvedSearchResults,
-                                webSearchWarning: resolvedSearchWarning,
-                              }
-                            : v
-                        )
-                      : undefined,
-                  }
-                : m
-            ),
-          }));
+      const performWebSearch = async (rawQuery: string) => {
+        const cleanQuery = rawQuery.replace(/\s+/g, ' ').trim();
+        if (cleanQuery.length < 2) return;
+        const norm = cleanQuery.toLowerCase();
+        searchedNormalized.add(norm);
+        searchesPerformed += 1;
+
+        patchAssistantMessage({
+          webSearchSearching: true,
+          webSearchQuery: cleanQuery,
+          webSearchWarning: undefined,
+        });
+
+        const searchRes = await runWebSearch(appwriteConfig, cleanQuery, {
+          maxResults: 5,
+          signal: controller.signal,
+          userAuth: userAuthForProxy,
+        });
+
+        const usedQuery = searchRes.query || cleanQuery;
+        if (!searchedQueries.includes(usedQuery)) {
+          searchedQueries.push(usedQuery);
         }
 
-        const result = await runChatCompletion(
-          appwriteConfig,
-          historyForApi,
-          systemPrompt,
-          modelId,
-          temperature,
-          maxTokens,
-          {
-            signal: controller.signal,
-            onDelta: (fullContent, fullReasoning) => {
-              latestContent = fullContent;
-              latestReasoning = fullReasoning;
-              updateConversation(convId, (conv) => ({
-                ...conv,
-                messages: conv.messages.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, content: fullContent, reasoning: fullReasoning }
-                    : m
-                ),
-              }));
-              if (isNearBottomRef.current) {
-                requestAnimationFrame(() => {
-                  const el = threadScrollRef.current;
-                  if (el && isNearBottomRef.current) {
-                    el.scrollTop = el.scrollHeight;
-                  }
-                });
-              }
-            },
-          },
-          {
-            styleId,
-            extendedThinking,
-            activeSkills: skillsForRun,
-            aiMode,
-            effortLevel,
-            modelCapabilities: resolveModelCapabilities(
-              models.find((m) => m.id === modelId) ?? modelId,
-              undefined,
-              modelOverrides[modelId]
-            ),
-            userAuth: userAuthForProxy,
-            webSearchQuery: resolvedSearchQuery || undefined,
-            webSearchResults: resolvedSearchResults,
+        for (const item of searchRes.results) {
+          if (accumulatedResults.length >= 8) break;
+          const titleKey = item.title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ')
+            .trim()
+            .slice(0, 64);
+          if (seenResultUrls.has(item.url) || (titleKey && seenResultTitles.has(titleKey))) {
+            continue;
           }
+          seenResultUrls.add(item.url);
+          if (titleKey) seenResultTitles.add(titleKey);
+          accumulatedResults.push(item);
+        }
+
+        resolvedSearchQuery = searchedQueries.join(' · ');
+        resolvedSearchResults = [...accumulatedResults];
+        resolvedSearchWarning =
+          searchRes.warning && (accumulatedResults.length === 0 || searchRes.provider === 'browser-fallback')
+            ? searchRes.warning
+            : undefined;
+
+        patchAssistantMessage(
+          {
+            webSearchSearching: false,
+            webSearchQuery: resolvedSearchQuery,
+            webSearchResults: resolvedSearchResults,
+            webSearchWarning: resolvedSearchWarning,
+          },
+          true
+        );
+      };
+
+      try {
+        if (shouldPreSearch && initialSearchQuery) {
+          await performWebSearch(initialSearchQuery);
+        }
+
+        const resolvedCaps = resolveModelCapabilities(
+          models.find((m) => m.id === modelId) ?? modelId,
+          undefined,
+          modelOverrides[modelId]
         );
 
+        let finalContent = '';
+        let finalReasoning = '';
+
+        for (let round = 0; round <= maxSearchRounds; round += 1) {
+          const canRequestMoreSearch =
+            webSearchMode !== 'off' && searchesPerformed < maxSearchRounds;
+          const toolInstruction = canRequestMoreSearch
+            ? buildWebSearchToolInstruction({
+                remainingSearches: maxSearchRounds - searchesPerformed,
+                hasExistingResults: accumulatedResults.length > 0,
+              })
+            : webSearchMode !== 'off' && searchesPerformed > 0
+            ? `Today's date is ${new Date()
+                .toISOString()
+                .slice(0, 10)}. You have completed your web search for this turn. Write your final answer directly without emitting <web_search> tags.`
+            : undefined;
+
+          const roundResult = await runChatCompletion(
+            appwriteConfig,
+            historyForApi,
+            systemPrompt,
+            modelId,
+            temperature,
+            maxTokens,
+            {
+              signal: controller.signal,
+              onDelta: (fullContent, fullReasoning) => {
+                latestContent = fullContent;
+                latestReasoning = fullReasoning;
+                const suppressContent =
+                  canRequestMoreSearch && isPotentialSearchTagPrefix(fullContent);
+                patchAssistantMessage({
+                  ...(suppressContent ? {} : { content: fullContent }),
+                  reasoning: fullReasoning,
+                });
+                if (!suppressContent && isNearBottomRef.current) {
+                  requestAnimationFrame(() => {
+                    const el = threadScrollRef.current;
+                    if (el && isNearBottomRef.current) {
+                      el.scrollTop = el.scrollHeight;
+                    }
+                  });
+                }
+              },
+            },
+            {
+              styleId,
+              extendedThinking,
+              activeSkills: skillsForRun,
+              aiMode,
+              effortLevel,
+              modelCapabilities: resolvedCaps,
+              userAuth: userAuthForProxy,
+              webSearchToolInstruction: toolInstruction,
+              webSearchQuery: resolvedSearchQuery || undefined,
+              webSearchResults: resolvedSearchResults,
+              webSearchWarning: resolvedSearchWarning,
+            }
+          );
+
+          const requestedQuery = canRequestMoreSearch
+            ? extractModelSearchRequest(roundResult.content)
+            : null;
+          if (requestedQuery) {
+            const norm = requestedQuery.toLowerCase().replace(/\s+/g, ' ').trim();
+            if (!searchedNormalized.has(norm)) {
+              latestContent = '';
+              patchAssistantMessage({
+                content: '',
+                reasoning: roundResult.reasoning,
+              });
+              await performWebSearch(requestedQuery);
+              continue;
+            }
+            // Model repeated an already-executed query: stop allowing searches and ask once for the final answer.
+            searchesPerformed = maxSearchRounds;
+            latestContent = '';
+            patchAssistantMessage({
+              content: '',
+              reasoning: roundResult.reasoning,
+            });
+            continue;
+          }
+
+          finalContent = stripModelSearchTags(roundResult.content);
+          finalReasoning = roundResult.reasoning;
+          break;
+        }
+
+        const result = { content: finalContent, reasoning: finalReasoning };
         const durationMs = Date.now() - startedAt;
         updateConversation(convId, (conv) => ({
           ...conv,
@@ -580,6 +718,7 @@ export default function App() {
               isError: false,
               streamError: undefined,
               durationMs,
+              webSearchSearching: false,
               webSearchQuery: resolvedSearchQuery || undefined,
               webSearchResults: resolvedSearchResults,
               webSearchWarning: resolvedSearchWarning,
@@ -646,6 +785,7 @@ export default function App() {
                 reasoning: savedReasoning || undefined,
                 isError: false,
                 streamError: undefined,
+                webSearchSearching: false,
                 durationMs,
                 variants: nextVariants,
               };
@@ -675,6 +815,7 @@ export default function App() {
                 reasoning: savedReasoning || undefined,
                 isError: false,
                 streamError: errText,
+                webSearchSearching: false,
                 durationMs,
                 variants: nextVariants,
               };
@@ -702,6 +843,7 @@ export default function App() {
               content: errText,
               isError: true,
               streamError: undefined,
+              webSearchSearching: false,
               durationMs,
               variants: nextVariants,
             };
@@ -781,7 +923,7 @@ export default function App() {
         activeConversation.aiMode || 'standard',
         activeConversation.effortLevel || 'medium',
         effectiveThinking,
-        Boolean(activeConversation.webSearchEnabled),
+        resolveWebSearchMode(activeConversation),
         activeSkills
       );
     },
@@ -816,7 +958,7 @@ export default function App() {
       activeConversation.aiMode || 'standard',
       activeConversation.effortLevel || 'medium',
       Boolean(activeConversation.extendedThinking),
-      Boolean(activeConversation.webSearchEnabled),
+      resolveWebSearchMode(activeConversation),
       activeSkills,
       last
     );
@@ -849,7 +991,7 @@ export default function App() {
       activeConversation.aiMode || 'standard',
       'low',
       false,
-      Boolean(activeConversation.webSearchEnabled),
+      resolveWebSearchMode(activeConversation),
       activeSkills,
       last
     );
@@ -916,7 +1058,7 @@ export default function App() {
       activeConversation.aiMode || 'standard',
       'low',
       false,
-      false,
+      'off',
       activeSkills,
       last,
       historyWithoutLast
@@ -973,7 +1115,7 @@ export default function App() {
         activeConversation.aiMode || 'standard',
         activeConversation.effortLevel || 'medium',
         Boolean(activeConversation.extendedThinking),
-        Boolean(activeConversation.webSearchEnabled),
+        resolveWebSearchMode(activeConversation),
         activeSkills
       );
     },
@@ -987,6 +1129,25 @@ export default function App() {
   const handleCopyText = useCallback((text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
   }, []);
+
+  const handleDownloadAttachment = useCallback(
+    async (attachment: AttachmentFile) => {
+      if (!attachment.remoteUploadId || !authSession) return;
+      const res = await downloadUserUpload(
+        cpanelSyncConfig,
+        authSession,
+        attachment.remoteUploadId,
+        attachment.name
+      );
+      if (!res.ok) {
+        setBackupNotice({
+          ok: false,
+          message: res.error || `Could not download ${attachment.name}.`,
+        });
+      }
+    },
+    [cpanelSyncConfig, authSession]
+  );
 
   const handleModelsSynced = useCallback((synced: NvidiaModel[]) => {
     setModels(synced);
@@ -1538,10 +1699,14 @@ export default function App() {
 
   const handleToggleWebSearch = useCallback(() => {
     if (!activeConversation) return;
-    updateConversation(activeConversation.id, (c) => ({
-      ...c,
-      webSearchEnabled: !c.webSearchEnabled,
-    }));
+    updateConversation(activeConversation.id, (c) => {
+      const nextMode = cycleWebSearchMode(resolveWebSearchMode(c));
+      return {
+        ...c,
+        webSearchMode: nextMode,
+        webSearchEnabled: nextMode !== 'off',
+      };
+    });
   }, [activeConversation, updateConversation]);
 
   const handleChangeEffortLevel = useCallback(
@@ -1659,12 +1824,39 @@ export default function App() {
                         <Eye className="h-3 w-3" aria-hidden="true" />
                       </span>
                     )}
-                    {activeAiMode && activeAiMode.id !== 'standard'
-                      ? <span>· {activeAiMode.shortLabel}</span>
-                      : null}
-                    {activeEffort && activeEffort.id !== 'medium'
-                      ? <span>· {activeEffort.name} effort</span>
-                      : null}
+                    {activeAiMode && activeAiMode.id !== 'standard' ? (
+                      <span
+                        key={activeAiMode.id}
+                        className={`nuvra-pop-in font-medium ${
+                          activeAiMode.id === 'agentic-code'
+                            ? 'text-indigo-700 dark:text-indigo-300'
+                            : activeAiMode.id === 'architect'
+                            ? 'text-teal-700 dark:text-teal-300'
+                            : activeAiMode.id === 'research'
+                            ? 'text-sky-700 dark:text-sky-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        · {activeAiMode.shortLabel}
+                      </span>
+                    ) : null}
+                    {activeEffort && activeEffort.id !== 'medium' ? (
+                      <span
+                        key={activeEffort.id}
+                        className={`nuvra-pop-in inline-flex items-center gap-1 ${
+                          activeEffort.id === 'max'
+                            ? 'font-semibold text-amber-700 dark:text-amber-300'
+                            : activeEffort.id === 'high'
+                            ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                            : ''
+                        }`}
+                      >
+                        <span>· {activeEffort.name} effort</span>
+                        {activeEffort.id === 'max' && (
+                          <Zap className="h-3 w-3 fill-current" aria-hidden="true" />
+                        )}
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </div>
@@ -1784,9 +1976,27 @@ export default function App() {
 
           {/* Chat Viewport */}
           {isEmpty ? (
-            <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-6 sm:px-4 sm:py-8">
-              <div className="my-auto w-full max-w-3xl space-y-4 sm:space-y-6">
-                <div className="space-y-1 text-center sm:space-y-1.5">
+            <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-4 pb-6 sm:px-4 sm:py-8">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 z-0 transition-opacity duration-700 ${
+                  activeConversation.effortLevel === 'max'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_55%_42%_at_50%_46%,rgba(245,158,11,0.12),rgba(16,185,129,0.06)_48%,transparent_76%)] dark:bg-[radial-gradient(ellipse_55%_42%_at_50%_46%,rgba(251,191,36,0.10),rgba(16,185,129,0.05)_48%,transparent_76%)]'
+                    : activeConversation.effortLevel === 'high'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(16,185,129,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(52,211,153,0.07),transparent_72%)]'
+                    : activeConversation.aiMode === 'agentic-code'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(99,102,241,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(129,140,248,0.08),transparent_72%)]'
+                    : activeConversation.aiMode === 'research'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(14,165,233,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(56,189,248,0.08),transparent_72%)]'
+                    : activeConversation.aiMode === 'architect'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(20,184,166,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(45,212,191,0.08),transparent_72%)]'
+                    : activeConversation.aiMode === 'self-improve'
+                    ? 'opacity-100 bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(16,185,129,0.08),transparent_72%)] dark:bg-[radial-gradient(ellipse_48%_36%_at_50%_46%,rgba(52,211,153,0.07),transparent_72%)]'
+                    : 'opacity-0'
+                }`}
+              />
+              <div className="relative z-10 my-auto w-full max-w-3xl space-y-4 sm:space-y-6">
+                <div className="nuvra-fade-up space-y-1 text-center sm:space-y-1.5">
                   <h1 className="font-serif text-2xl font-medium tracking-tight text-zinc-950 sm:text-4xl [text-wrap:balance] dark:text-zinc-50">
                     {getGreeting()}
                   </h1>
@@ -1798,11 +2008,13 @@ export default function App() {
                 <ChatComposer
                   modelId={activeConversation.modelId}
                   models={models}
+                  cpanelSyncConfig={cpanelSyncConfig}
+                  authSession={authSession}
                   styleId={activeConversation.styleId || 'normal'}
                   aiMode={activeConversation.aiMode || 'standard'}
                   effortLevel={activeConversation.effortLevel || 'medium'}
                   extendedThinking={Boolean(activeConversation.extendedThinking)}
-                  webSearchEnabled={Boolean(activeConversation.webSearchEnabled)}
+                  webSearchMode={resolveWebSearchMode(activeConversation)}
                   installedSkills={installedSkills}
                   activeSkillIds={activeConversation.activeSkillIds || []}
                   systemPrompt={activeConversation.systemPrompt}
@@ -1846,14 +2058,17 @@ export default function App() {
 
                 {/* Starter Prompts */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5">
-                  {STARTER_PROMPTS.map((item) => (
+                  {STARTER_PROMPTS.map((item, idx) => (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() =>
                         handleSend(item.prompt, [], item.recommendedModelId)
                       }
-                      className="rounded-xl border border-zinc-200/90 bg-white p-3 text-left transition-colors hover:border-emerald-500/40 hover:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-emerald-500/40 dark:hover:bg-[#1D2024]"
+                      className={`nuvra-fade-up nuvra-stagger-${Math.min(
+                        idx + 1,
+                        4
+                      )} rounded-xl border border-zinc-200/90 bg-white/95 p-3 text-left transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-emerald-500/45 hover:bg-white hover:shadow-sm active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-4 dark:border-zinc-800 dark:bg-[#17191C]/95 dark:hover:border-emerald-500/45 dark:hover:bg-[#1D2024]`}
                     >
                       <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {item.title}
@@ -1890,6 +2105,11 @@ export default function App() {
                         onSwitchVariant={handleSwitchVariant}
                         onEditUserMessage={handleEditUserMessage}
                         onOpenArtifact={handleOpenArtifact}
+                        onDownloadAttachment={
+                          canUploadToCpanel(cpanelSyncConfig, authSession)
+                            ? handleDownloadAttachment
+                            : undefined
+                        }
                       />
                     ))}
                     <div ref={threadEndRef} className="h-2" />
@@ -1901,7 +2121,7 @@ export default function App() {
                     type="button"
                     onClick={() => scrollToBottom('smooth')}
                     aria-label="Scroll to latest messages"
-                    className="absolute bottom-3 left-1/2 z-20 inline-flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md backdrop-blur-xs transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-[#1D2024]/95 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    className="nuvra-pop-in absolute bottom-3 left-1/2 z-20 inline-flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md backdrop-blur-xs transition-[transform,background-color,color] duration-150 hover:-translate-y-0.5 hover:bg-zinc-100 hover:text-zinc-950 active:scale-95 dark:border-zinc-700 dark:bg-[#1D2024]/95 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
                     <ArrowDown className="h-4 w-4" />
                   </button>
@@ -1914,11 +2134,13 @@ export default function App() {
                   <ChatComposer
                     modelId={activeConversation.modelId}
                     models={models}
+                    cpanelSyncConfig={cpanelSyncConfig}
+                    authSession={authSession}
                     styleId={activeConversation.styleId || 'normal'}
                     aiMode={activeConversation.aiMode || 'standard'}
                     effortLevel={activeConversation.effortLevel || 'medium'}
                     extendedThinking={Boolean(activeConversation.extendedThinking)}
-                    webSearchEnabled={Boolean(activeConversation.webSearchEnabled)}
+                    webSearchMode={resolveWebSearchMode(activeConversation)}
                     installedSkills={installedSkills}
                     activeSkillIds={activeConversation.activeSkillIds || []}
                     systemPrompt={activeConversation.systemPrompt}

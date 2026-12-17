@@ -16,6 +16,7 @@ import type {
   PromptTemplate,
 } from '../types/chat';
 import { enrichModel } from './modelCapabilities';
+import { resolveWebSearchMode } from './webSearch';
 
 export const CONVERSATIONS_STORAGE_KEY = 'nuvra_studio_conversations_v1';
 export const APPWRITE_CONFIG_STORAGE_KEY = 'nuvra_studio_appwrite_config_v1';
@@ -40,7 +41,8 @@ export function createConversation(
     aiMode: 'standard',
     effortLevel: 'medium',
     extendedThinking: false,
-    webSearchEnabled: false,
+    webSearchEnabled: true,
+    webSearchMode: 'auto',
     activeSkillIds: [],
     pinned: false,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
@@ -167,12 +169,22 @@ export function loadConversations(): Conversation[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((c: Partial<Conversation>) => ({
-      ...createConversation(),
-      ...c,
-      webSearchEnabled: Boolean(c.webSearchEnabled),
-      activeSkillIds: Array.isArray(c.activeSkillIds) ? c.activeSkillIds : [],
-    }));
+    return parsed.map((c: Partial<Conversation>) => {
+      const webSearchMode = resolveWebSearchMode(c);
+      const messages = Array.isArray(c.messages)
+        ? c.messages.map((m) =>
+            m && m.webSearchSearching ? { ...m, webSearchSearching: false } : m
+          )
+        : [];
+      return {
+        ...createConversation(),
+        ...c,
+        webSearchMode,
+        webSearchEnabled: webSearchMode !== 'off',
+        activeSkillIds: Array.isArray(c.activeSkillIds) ? c.activeSkillIds : [],
+        messages,
+      };
+    });
   } catch {
     return [];
   }
@@ -458,6 +470,8 @@ export function saveCustomSkills(skills: HermesSkill[]): void {
   }
 }
 
+export const DEFAULT_CPANEL_API_URL = 'https://api.udink.xyz';
+
 export function getDefaultCpanelSyncConfig(
   envOverride?: Record<string, string | undefined>
 ): CpanelSyncConfig {
@@ -466,7 +480,7 @@ export function getDefaultCpanelSyncConfig(
     ((typeof import.meta !== 'undefined' &&
       (import.meta as unknown as { env?: Record<string, string | undefined> }).env) ||
       {});
-  const apiBaseUrl = env.VITE_CPANEL_API_URL?.trim() || '';
+  const apiBaseUrl = env.VITE_CPANEL_API_URL?.trim() || DEFAULT_CPANEL_API_URL;
   return {
     mode: apiBaseUrl ? 'cpanel-api' : 'local-fallback',
     apiBaseUrl,

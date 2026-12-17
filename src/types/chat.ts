@@ -99,10 +99,12 @@ export interface AttachmentFile {
   name: string;
   size: number;
   mimeType: string;
-  kind?: 'text' | 'image' | 'document';
+  kind?: 'text' | 'image' | 'document' | 'file';
   content: string;
   dataUrl?: string;
   meta?: string;
+  remoteUploadId?: string;
+  storage?: 'local' | 'cpanel';
 }
 
 export interface ArtifactItem {
@@ -121,12 +123,22 @@ export interface ArtifactItem {
   blockIndex?: number;
 }
 
+export type WebSearchMode = 'auto' | 'on' | 'off';
+
+export type WebSearchSource =
+  | 'duckduckgo'
+  | 'bing-news'
+  | 'google-news'
+  | 'wikipedia'
+  | 'web';
+
 export interface WebSearchResult {
   title: string;
   url: string;
   snippet: string;
   displayUrl?: string;
-  source: 'duckduckgo';
+  publishedAt?: string;
+  source: WebSearchSource;
 }
 
 export interface MessageVariant {
@@ -156,6 +168,7 @@ export interface ChatMessage {
   webSearchQuery?: string;
   webSearchResults?: WebSearchResult[];
   webSearchWarning?: string;
+  webSearchSearching?: boolean;
   variants?: MessageVariant[];
   activeVariantIndex?: number;
 }
@@ -198,6 +211,7 @@ export interface Conversation {
   effortLevel: EffortLevel;
   extendedThinking: boolean;
   webSearchEnabled?: boolean;
+  webSearchMode?: WebSearchMode;
   activeSkillIds: string[];
   pinned?: boolean;
   systemPrompt: string;

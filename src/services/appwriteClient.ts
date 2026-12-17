@@ -20,6 +20,10 @@ import {
 import { buildCombinedSystemPrompt } from '../utils/skillParser';
 import {
   formatWebSearchContext,
+  looksIndonesianQuery,
+  normalizeWebSearchSource,
+  parseDuckDuckGoInstantAnswer,
+  parseWikipediaSearchResults,
   sanitizeWebUrl,
 } from '../utils/webSearch';
 
@@ -166,9 +170,16 @@ export function buildNvidiaPayload(
             });
           } else {
             textBlocks.push(
-              `[Image attached earlier: ${f.name} — preview not stored after reload]`
+              f.storage === 'cpanel'
+                ? `[Image attached earlier: ${f.name} — stored on cPanel, preview omitted after reload]`
+                : `[Image attached earlier: ${f.name} — preview not stored after reload]`
             );
           }
+          continue;
+        }
+        if (f.kind === 'file') {
+          const metaLabel = f.meta ? ` (${f.meta})` : '';
+          textBlocks.push(`[Attached file: ${f.name}${metaLabel}]\n${f.content}`);
           continue;
         }
         textBlocks.push(`[Attached file: ${f.name}]\n\`\`\`\n${f.content}\n\`\`\``);
@@ -670,11 +681,110 @@ export async function fetchAvailableModels(
 export interface WebSearchResponse {
   query: string;
   results: WebSearchResult[];
-  provider: 'duckduckgo';
+  provider: string;
+  providersUsed?: string[];
+  webSearchVersion?: number;
   warning?: string;
 }
 
-export async function runDuckDuckGoSearch(
+const REDEPLOY_SEARCH_HINT =
+  'Redeploy your updated Appwrite Function (Connection Settings → Deploy ZIP Builder) to enable full multi-source web and news search.';
+
+function mergeUniqueResults(
+  lists: WebSearchResult[][],
+  maxResults: number
+): WebSearchResult[] {
+  const merged: WebSearchResult[] = [];
+  const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+  for (const list of lists) {
+    for (const item of list) {
+      if (merged.length >= maxResults) return merged;
+      const titleKey = item.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .slice(0, 64);
+      if (seenUrls.has(item.url) || (titleKey && seenTitles.has(titleKey))) continue;
+      seenUrls.add(item.url);
+      if (titleKey) seenTitles.add(titleKey);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Direct CORS-safe public fallback (Wikipedia Search API + DuckDuckGo Instant Answer).
+ * Used only when the Appwrite Function returns 0 results or hasn't been redeployed yet.
+ */
+export async function runBrowserFallbackSearch(
+  query: string,
+  maxResults = 5,
+  signal?: AbortSignal
+): Promise<WebSearchResult[]> {
+  const encoded = encodeURIComponent(query);
+  const isId = looksIndonesianQuery(query);
+  const primaryLang: 'id' | 'en' = isId ? 'id' : 'en';
+  const fetchWiki = async (lang: 'id' | 'en'): Promise<WebSearchResult[]> => {
+    const base =
+      lang === 'id'
+        ? 'https://id.wikipedia.org/w/api.php'
+        : 'https://en.wikipedia.org/w/api.php';
+    try {
+      const res = await fetch(
+        `${base}?action=query&list=search&srsearch=${encoded}&format=json&utf8=1&srlimit=${Math.min(
+          4,
+          maxResults
+        )}&origin=*`,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal,
+        }
+      );
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => null);
+      return parseWikipediaSearchResults(data, lang, maxResults);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      return [];
+    }
+  };
+
+  const fetchDdgInstant = async (): Promise<WebSearchResult[]> => {
+    try {
+      const res = await fetch(
+        `https://api.duckduckgo.com/?q=${encoded}&format=json&no_html=1&skip_disambig=1`,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal,
+        }
+      );
+      if (res.status !== 200 && res.status !== 202) return [];
+      const data = await res.json().catch(() => null);
+      return parseDuckDuckGoInstantAnswer(data, Math.min(3, maxResults));
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      return [];
+    }
+  };
+
+  const [ddgInstant, wikiPrimary] = await Promise.all([
+    fetchDdgInstant(),
+    fetchWiki(primaryLang),
+  ]);
+
+  let combined = mergeUniqueResults([ddgInstant, wikiPrimary], maxResults);
+  if (combined.length < 2 && primaryLang === 'id') {
+    const wikiEn = await fetchWiki('en');
+    combined = mergeUniqueResults([combined, wikiEn], maxResults);
+  }
+  return combined;
+}
+
+export async function runWebSearch(
   config: AppwriteConfig,
   rawQuery: string,
   options: {
@@ -708,6 +818,11 @@ export async function runDuckDuckGoSearch(
 
   const secretHeader = getProxySecretHeader(config);
   const userHeaders = getUserAuthHeaders(options.userAuth);
+
+  let backendFailedReason = '';
+  let backendVersion = 1;
+  let backendProvider = 'web';
+  let backendProvidersUsed: string[] | undefined;
 
   try {
     let response: Response;
@@ -764,75 +879,111 @@ export async function runDuckDuckGoSearch(
     }
 
     if (!response.ok) {
-      return {
-        query,
-        results: [],
-        provider: 'duckduckgo',
-        warning: `DuckDuckGo web search failed (HTTP ${response.status}). Redeploy your updated Appwrite Function if needed.`,
-      };
-    }
+      backendFailedReason = `Web search proxy returned HTTP ${response.status}.`;
+    } else {
+      const rawJson = await response.json().catch(() => null);
+      let root = rawJson as Record<string, unknown> | null;
+      if (root && typeof root.responseBody === 'string') {
+        try {
+          root = JSON.parse(root.responseBody) as Record<string, unknown>;
+        } catch {
+          root = null;
+        }
+      }
+      if (!root || typeof root.error === 'string') {
+        backendFailedReason =
+          (root && typeof root.error === 'string' && root.error) ||
+          'Web search returned an unexpected response.';
+      } else {
+        backendVersion =
+          typeof root.webSearchVersion === 'number' ? root.webSearchVersion : 1;
+        backendProvider =
+          typeof root.provider === 'string' && root.provider.trim()
+            ? root.provider
+            : 'web';
+        backendProvidersUsed = Array.isArray(root.providersUsed)
+          ? root.providersUsed.filter((p): p is string => typeof p === 'string')
+          : undefined;
 
-    const rawJson = await response.json().catch(() => null);
-    let root = rawJson as Record<string, unknown> | null;
-    if (root && typeof root.responseBody === 'string') {
-      try {
-        root = JSON.parse(root.responseBody) as Record<string, unknown>;
-      } catch {
-        root = null;
+        const rawResults = Array.isArray(root.results) ? root.results : [];
+        const results: WebSearchResult[] = [];
+        for (const item of rawResults) {
+          if (!item || typeof item !== 'object') continue;
+          const obj = item as Record<string, unknown>;
+          const url = sanitizeWebUrl(typeof obj.url === 'string' ? obj.url : '');
+          const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+          const snippet = typeof obj.snippet === 'string' ? obj.snippet.trim() : '';
+          if (!url || !title) continue;
+          results.push({
+            title,
+            url,
+            snippet: snippet || title,
+            displayUrl:
+              typeof obj.displayUrl === 'string' ? obj.displayUrl.trim() : undefined,
+            publishedAt:
+              typeof obj.publishedAt === 'string' ? obj.publishedAt.trim() : undefined,
+            source: normalizeWebSearchSource(obj.source ?? root.provider),
+          });
+        }
+
+        if (results.length > 0) {
+          return {
+            query: typeof root.query === 'string' && root.query.trim() ? root.query : query,
+            results,
+            provider: backendProvider,
+            providersUsed: backendProvidersUsed,
+            webSearchVersion: backendVersion,
+          };
+        }
       }
     }
-    if (!root || typeof root.error === 'string') {
-      return {
-        query,
-        results: [],
-        provider: 'duckduckgo',
-        warning:
-          (root && typeof root.error === 'string' && root.error) ||
-          'DuckDuckGo web search returned an unexpected response.',
-      };
-    }
-
-    const rawResults = Array.isArray(root.results) ? root.results : [];
-    const results: WebSearchResult[] = [];
-    for (const item of rawResults) {
-      if (!item || typeof item !== 'object') continue;
-      const obj = item as Record<string, unknown>;
-      const url = sanitizeWebUrl(typeof obj.url === 'string' ? obj.url : '');
-      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
-      const snippet = typeof obj.snippet === 'string' ? obj.snippet.trim() : '';
-      if (!url || !title) continue;
-      results.push({
-        title,
-        url,
-        snippet: snippet || title,
-        displayUrl:
-          typeof obj.displayUrl === 'string' ? obj.displayUrl.trim() : undefined,
-        source: 'duckduckgo',
-      });
-    }
-
-    return {
-      query: typeof root.query === 'string' && root.query.trim() ? root.query : query,
-      results,
-      provider: 'duckduckgo',
-      warning:
-        results.length === 0
-          ? 'DuckDuckGo returned no web results for this query.'
-          : undefined,
-    };
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;
+    backendFailedReason =
+      err instanceof Error
+        ? `Web search network error: ${err.message}`
+        : 'Network error running web search.';
+  }
+
+  // Fallback to direct CORS-safe reference endpoints (Wikipedia + DDG Instant Answer)
+  const fallbackResults = await runBrowserFallbackSearch(
+    query,
+    maxResults,
+    options.signal
+  );
+
+  if (fallbackResults.length > 0) {
+    const needsRedeploy = backendVersion < 2 || Boolean(backendFailedReason);
     return {
       query,
-      results: [],
-      provider: 'duckduckgo',
-      warning:
-        err instanceof Error
-          ? `DuckDuckGo web search error: ${err.message}`
-          : 'Network error running DuckDuckGo web search.',
+      results: fallbackResults,
+      provider: 'browser-fallback',
+      providersUsed: [...new Set(fallbackResults.map((r) => r.source))],
+      webSearchVersion: backendVersion,
+      warning: needsRedeploy
+        ? `Using fallback reference sources. ${REDEPLOY_SEARCH_HINT}`
+        : undefined,
     };
   }
+
+  const warning =
+    backendFailedReason
+      ? `${backendFailedReason} ${REDEPLOY_SEARCH_HINT}`
+      : backendVersion < 2
+      ? `No web results returned. ${REDEPLOY_SEARCH_HINT}`
+      : `No live web results found for "${query}".`;
+
+  return {
+    query,
+    results: [],
+    provider: backendProvider,
+    providersUsed: backendProvidersUsed,
+    webSearchVersion: backendVersion,
+    warning,
+  };
 }
+
+export const runDuckDuckGoSearch = runWebSearch;
 
 export interface CompletionOptions {
   styleId?: ResponseStyleId;
@@ -842,8 +993,10 @@ export interface CompletionOptions {
   effortLevel?: EffortLevel;
   modelCapabilities?: ResolvedModelCapabilities;
   userAuth?: UserAuthHeadersInput;
+  webSearchToolInstruction?: string;
   webSearchQuery?: string;
   webSearchResults?: WebSearchResult[];
+  webSearchWarning?: string;
 }
 
 export interface EffectiveInferenceConfig {
@@ -1005,13 +1158,14 @@ export async function runChatCompletion(
     options.effortLevel
   );
 
-  const webSearchContext =
-    options.webSearchResults && options.webSearchResults.length > 0
-      ? formatWebSearchContext(
-          options.webSearchQuery || '',
-          options.webSearchResults
-        )
-      : '';
+  const webSearchContext = options.webSearchQuery
+    ? formatWebSearchContext(
+        options.webSearchQuery,
+        options.webSearchResults || [],
+        undefined,
+        options.webSearchWarning
+      )
+    : '';
 
   const combinedSystemPrompt = buildCombinedSystemPrompt(
     systemPrompt,
@@ -1024,6 +1178,7 @@ export async function runChatCompletion(
       effortLabel: effort?.name,
       effortInstruction: effort?.instruction,
       reasoningDirective: reasoningExtras.systemDirective,
+      webSearchToolInstruction: options.webSearchToolInstruction,
       webSearchContext,
     }
   );

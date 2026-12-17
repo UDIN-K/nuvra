@@ -3,9 +3,121 @@ import { parseMarkdownBlocks, type MarkdownBlock } from './messageParser';
 export type ExportFormat = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'pptx' | 'md';
 export type DocumentFormat = 'pdf' | 'docx' | 'xlsx' | 'pptx';
 
-export const MAX_DOCUMENT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_TEXT_FILE_BYTES = 250 * 1024; // 250 KB
+export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB (matches cPanel upload_max_bytes)
+export const MAX_UPLOAD_LABEL = '100 MB';
+export const MAX_DOCUMENT_FILE_BYTES = MAX_UPLOAD_FILE_BYTES;
+export const MAX_TEXT_FILE_BYTES = MAX_UPLOAD_FILE_BYTES;
+export const MAX_TEXT_PREVIEW_READ_BYTES = 256 * 1024; // Read only leading slice for prompt context
 export const MAX_EXTRACTED_TEXT_CHARS = 60_000;
+
+export const CPANEL_ALLOWED_UPLOAD_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'pdf',
+  'docx',
+  'xlsx',
+  'pptx',
+  'zip',
+  'txt',
+  'md',
+  'json',
+  'csv',
+  'xml',
+  'yaml',
+  'yml',
+  'log',
+  'sql',
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'py',
+  'css',
+  'html',
+  'htm',
+  'svg',
+]);
+
+const KNOWN_BINARY_EXTENSIONS = new Set([
+  'zip',
+  'tar',
+  'gz',
+  'tgz',
+  'bz2',
+  'xz',
+  'rar',
+  '7z',
+  'mp3',
+  'wav',
+  'ogg',
+  'flac',
+  'm4a',
+  'mp4',
+  'webm',
+  'mov',
+  'avi',
+  'mkv',
+  'bin',
+  'dat',
+  'exe',
+  'dll',
+  'so',
+  'dylib',
+  'wasm',
+  'sqlite',
+  'db',
+]);
+
+export function getFileExtension(filename: string): string {
+  const base = (filename || '').trim().split(/[/\\]/).pop() || '';
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return '';
+  return base.slice(dotIdx + 1).toLowerCase();
+}
+
+export function isCpanelUploadableFile(filename: string): boolean {
+  const ext = getFileExtension(filename);
+  return ext.length > 0 && CPANEL_ALLOWED_UPLOAD_EXTENSIONS.has(ext);
+}
+
+export function isKnownBinaryFilename(filename: string, mimeType = ''): boolean {
+  const ext = getFileExtension(filename);
+  if (KNOWN_BINARY_EXTENSIONS.has(ext)) return true;
+  const mime = (mimeType || '').toLowerCase();
+  return (
+    mime.startsWith('audio/') ||
+    mime.startsWith('video/') ||
+    mime === 'application/zip' ||
+    mime === 'application/x-zip-compressed' ||
+    mime === 'application/gzip' ||
+    mime === 'application/x-7z-compressed' ||
+    mime === 'application/vnd.rar' ||
+    mime === 'application/octet-stream'
+  );
+}
+
+export function looksLikeBinarySample(buffer: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(buffer);
+  const limit = Math.min(bytes.length, 8192);
+  for (let i = 0; i < limit; i += 1) {
+    if (bytes[i] === 0) return true;
+  }
+  return false;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2)} GB`;
+}
 
 export interface InlineRun {
   text: string;

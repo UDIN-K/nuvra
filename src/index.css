@@ -49,10 +49,731 @@
   display: none;
 }
 
+/* ==========================================================================
+   Nuvra Studio Motion System
+   ========================================================================== */
+
+@keyframes nuvra-conic-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes nuvra-sheen-sweep {
+  0%,
+  52% {
+    transform: translateX(-160%) skewX(-18deg);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(180%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes nuvra-ignite-flash {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(140%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes nuvra-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.99);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes nuvra-popover-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nuvra-popover-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nuvra-pop-in {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nuvra-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nuvra-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nuvra-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes nuvra-accordion-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nuvra-text-shimmer {
+  0% {
+    background-position: 140% 50%;
+  }
+  100% {
+    background-position: -40% 50%;
+  }
+}
+
+@keyframes nuvra-scan-bar {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(35%) scaleX(0.75);
+  }
+  100% {
+    transform: translateX(130%) scaleX(0.35);
+  }
+}
+
+@keyframes nuvra-typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0) scale(0.82);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2.5px) scale(1);
+  }
+}
+
+@keyframes nuvra-bar-charge {
+  0%,
+  100% {
+    transform: scaleY(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scaleY(1.22);
+    opacity: 1;
+  }
+}
+
+@keyframes nuvra-ring-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes nuvra-brain-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+}
+
+@keyframes nuvra-spin-once {
+  from {
+    transform: rotate(-180deg) scale(0.88);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes nuvra-compass-seek {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(22deg);
+  }
+  65% {
+    transform: rotate(-16deg);
+  }
+}
+
+/* Composer animated luminous rim (0px layout shift via constant 2px padding) */
+.nuvra-composer-shell {
+  position: relative;
+  border-radius: 18px;
+  padding: 2px;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms ease;
+}
+
+.nuvra-composer-rim::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(220%, 640px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  pointer-events: none;
+  will-change: transform;
+  animation: nuvra-conic-spin var(--nuvra-rim-speed, 5.6s) linear infinite;
+}
+
+.nuvra-rim-max {
+  --nuvra-rim-speed: 3.4s;
+  background-color: rgba(245, 158, 11, 0.35);
+}
+
+.nuvra-rim-max::before {
+  background: conic-gradient(
+    from 0deg,
+    #f59e0b 0deg,
+    #ea580c 58deg,
+    #fde68a 112deg,
+    #10b981 178deg,
+    #059669 238deg,
+    #fbbf24 302deg,
+    #f59e0b 360deg
+  );
+}
+
+.dark .nuvra-rim-max::before {
+  background: conic-gradient(
+    from 0deg,
+    #fbbf24 0deg,
+    #fb923c 58deg,
+    #fef08a 112deg,
+    #34d399 178deg,
+    #10b981 238deg,
+    #fcd34d 302deg,
+    #fbbf24 360deg
+  );
+}
+
+.nuvra-rim-high {
+  --nuvra-rim-speed: 6.2s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-high {
+  background-color: #27272a;
+}
+
+.nuvra-rim-high::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.85) 0deg,
+    #10b981 72deg,
+    #d97706 140deg,
+    rgba(228, 228, 231, 0.9) 215deg,
+    rgba(16, 185, 129, 0.32) 295deg,
+    rgba(228, 228, 231, 0.85) 360deg
+  );
+}
+
+.dark .nuvra-rim-high::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.9) 0deg,
+    #34d399 72deg,
+    #fbbf24 140deg,
+    rgba(39, 39, 42, 0.92) 215deg,
+    rgba(52, 211, 153, 0.3) 295deg,
+    rgba(39, 39, 42, 0.9) 360deg
+  );
+}
+
+.nuvra-rim-emerald {
+  --nuvra-rim-speed: 5.2s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-emerald {
+  background-color: #27272a;
+}
+
+.nuvra-rim-emerald::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.8) 0deg,
+    rgba(16, 185, 129, 0.2) 85deg,
+    #059669 165deg,
+    #34d399 215deg,
+    rgba(228, 228, 231, 0.85) 295deg,
+    rgba(228, 228, 231, 0.8) 360deg
+  );
+}
+
+.dark .nuvra-rim-emerald::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.9) 0deg,
+    rgba(52, 211, 153, 0.18) 85deg,
+    #10b981 165deg,
+    #6ee7b7 215deg,
+    rgba(39, 39, 42, 0.9) 295deg,
+    rgba(39, 39, 42, 0.9) 360deg
+  );
+}
+
+.nuvra-rim-indigo {
+  --nuvra-rim-speed: 5.6s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-indigo {
+  background-color: #27272a;
+}
+
+.nuvra-rim-indigo::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.82) 0deg,
+    rgba(99, 102, 241, 0.22) 95deg,
+    #4f46e5 175deg,
+    #818cf8 225deg,
+    rgba(228, 228, 231, 0.85) 300deg,
+    rgba(228, 228, 231, 0.82) 360deg
+  );
+}
+
+.dark .nuvra-rim-indigo::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.9) 0deg,
+    rgba(129, 140, 248, 0.2) 95deg,
+    #6366f1 175deg,
+    #a5b4fc 225deg,
+    rgba(39, 39, 42, 0.9) 300deg,
+    rgba(39, 39, 42, 0.9) 360deg
+  );
+}
+
+.nuvra-rim-teal {
+  --nuvra-rim-speed: 5.8s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-teal {
+  background-color: #27272a;
+}
+
+.nuvra-rim-teal::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.82) 0deg,
+    rgba(20, 184, 166, 0.22) 95deg,
+    #0d9488 175deg,
+    #2dd4bf 225deg,
+    rgba(228, 228, 231, 0.85) 300deg,
+    rgba(228, 228, 231, 0.82) 360deg
+  );
+}
+
+.dark .nuvra-rim-teal::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.9) 0deg,
+    rgba(45, 212, 191, 0.2) 95deg,
+    #14b8a6 175deg,
+    #5eead4 225deg,
+    rgba(39, 39, 42, 0.9) 300deg,
+    rgba(39, 39, 42, 0.9) 360deg
+  );
+}
+
+.nuvra-rim-sky {
+  --nuvra-rim-speed: 5.2s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-sky {
+  background-color: #27272a;
+}
+
+.nuvra-rim-sky::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.82) 0deg,
+    rgba(14, 165, 233, 0.22) 90deg,
+    #0284c7 165deg,
+    #38bdf8 215deg,
+    #10b981 260deg,
+    rgba(228, 228, 231, 0.85) 315deg,
+    rgba(228, 228, 231, 0.82) 360deg
+  );
+}
+
+.dark .nuvra-rim-sky::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.9) 0deg,
+    rgba(56, 189, 248, 0.2) 90deg,
+    #0ea5e9 165deg,
+    #7dd3fc 215deg,
+    #34d399 260deg,
+    rgba(39, 39, 42, 0.9) 315deg,
+    rgba(39, 39, 42, 0.9) 360deg
+  );
+}
+
+.nuvra-rim-generating {
+  --nuvra-rim-speed: 1.9s;
+}
+
+.nuvra-rim-generating-base {
+  --nuvra-rim-speed: 2.1s;
+  background-color: #e4e4e7;
+}
+
+.dark .nuvra-rim-generating-base {
+  background-color: #27272a;
+}
+
+.nuvra-rim-generating-base::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(228, 228, 231, 0.65) 0deg,
+    #059669 65deg,
+    #34d399 100deg,
+    rgba(228, 228, 231, 0.65) 180deg,
+    #059669 245deg,
+    #34d399 280deg,
+    rgba(228, 228, 231, 0.65) 360deg
+  );
+}
+
+.dark .nuvra-rim-generating-base::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(39, 39, 42, 0.85) 0deg,
+    #10b981 65deg,
+    #6ee7b7 100deg,
+    rgba(39, 39, 42, 0.85) 180deg,
+    #10b981 245deg,
+    #6ee7b7 280deg,
+    rgba(39, 39, 42, 0.85) 360deg
+  );
+}
+
+/* Ambient halo behind composer */
+.nuvra-halo-breathe {
+  animation: nuvra-halo-breathe 3.8s ease-in-out infinite;
+}
+
+/* Diagonal metallic sheen on Max effort button */
+.nuvra-sheen-max {
+  position: relative;
+  overflow: hidden;
+}
+
+.nuvra-sheen-max::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.72) 50%,
+    transparent 85%
+  );
+  animation: nuvra-sheen-sweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dark .nuvra-sheen-max::after {
+  background: linear-gradient(
+    110deg,
+    transparent 15%,
+    rgba(254, 240, 138, 0.3) 50%,
+    transparent 85%
+  );
+}
+
+/* One-shot ignite sweep across composer when switching into active mode */
+.nuvra-ignite-bar {
+  position: absolute;
+  inset: 0;
+  width: 52%;
+  pointer-events: none;
+  animation: nuvra-ignite-flash 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Entrance animations */
+.nuvra-popover-down {
+  transform-origin: top center;
+  animation: nuvra-popover-in-down 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-popover-up {
+  transform-origin: bottom center;
+  animation: nuvra-popover-in-up 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-pop-in {
+  animation: nuvra-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-fade-up {
+  animation: nuvra-fade-up 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-msg-in {
+  animation: nuvra-msg-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-chip-in {
+  animation: nuvra-chip-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-accordion-in {
+  animation: nuvra-accordion-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-stagger-1 {
+  animation-delay: 40ms;
+}
+
+.nuvra-stagger-2 {
+  animation-delay: 85ms;
+}
+
+.nuvra-stagger-3 {
+  animation-delay: 130ms;
+}
+
+.nuvra-stagger-4 {
+  animation-delay: 175ms;
+}
+
+/* Effort meter animated charge bars (Max / generating) */
+.nuvra-bar-charge {
+  transform-origin: bottom center;
+  animation: nuvra-bar-charge 1.5s ease-in-out infinite;
+}
+
+.nuvra-bar-delay-1 {
+  animation-delay: 0ms;
+}
+
+.nuvra-bar-delay-2 {
+  animation-delay: 140ms;
+}
+
+.nuvra-bar-delay-3 {
+  animation-delay: 280ms;
+}
+
+.nuvra-bar-delay-4 {
+  animation-delay: 420ms;
+}
+
+/* Icon micro-animations */
+.nuvra-spin-once {
+  animation: nuvra-spin-once 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nuvra-spin-slow {
+  animation: spin 4.2s linear infinite;
+}
+
+.nuvra-compass-seek {
+  animation: nuvra-compass-seek 2.6s ease-in-out infinite;
+}
+
+.nuvra-brain-breathe {
+  animation: nuvra-brain-breathe 1.9s ease-in-out infinite;
+}
+
+/* Stop button live pulsing ring */
+.nuvra-stop-ring {
+  position: relative;
+}
+
+.nuvra-stop-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid rgba(16, 185, 129, 0.65);
+  pointer-events: none;
+  animation: nuvra-ring-pulse 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.dark .nuvra-stop-ring::before {
+  border-color: rgba(52, 211, 153, 0.65);
+}
+
+.nuvra-stop-ring-max::before,
+.dark .nuvra-stop-ring-max::before {
+  border-color: rgba(245, 158, 11, 0.72);
+}
+
+/* Live shimmer text (Searching / Thinking / Generating) */
+.nuvra-text-shimmer {
+  background: linear-gradient(
+    90deg,
+    #52525b 0%,
+    #52525b 36%,
+    #047857 50%,
+    #52525b 64%,
+    #52525b 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: nuvra-text-shimmer 2s linear infinite;
+}
+
+.dark .nuvra-text-shimmer {
+  background: linear-gradient(
+    90deg,
+    #a1a1aa 0%,
+    #a1a1aa 36%,
+    #6ee7b7 50%,
+    #a1a1aa 64%,
+    #a1a1aa 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Indeterminate web search scan bar */
+.nuvra-scan-bar {
+  width: 65%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, transparent, #10b981, #34d399, transparent);
+  animation: nuvra-scan-bar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dark .nuvra-scan-bar {
+  background: linear-gradient(90deg, transparent, #34d399, #6ee7b7, transparent);
+}
+
+/* Rhythmic generating response dots */
+.nuvra-typing-dot {
+  animation: nuvra-typing-dot 1.2s ease-in-out infinite;
+}
+
+.nuvra-dot-delay-1 {
+  animation-delay: 0ms;
+}
+
+.nuvra-dot-delay-2 {
+  animation-delay: 160ms;
+}
+
+.nuvra-dot-delay-3 {
+  animation-delay: 320ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .nuvra-composer-rim::before {
+    animation: none !important;
+  }
+
+  .nuvra-sheen-max::after,
+  .nuvra-ignite-bar,
+  .nuvra-stop-ring::before {
+    display: none;
+  }
+
+  .nuvra-text-shimmer,
+  .dark .nuvra-text-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
   }
 }

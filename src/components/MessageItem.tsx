@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Brain,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Code2,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Globe,
@@ -18,14 +20,19 @@ import {
   Zap,
 } from 'lucide-react';
 import { NVIDIA_MODELS } from '../data/models';
-import type { ArtifactItem, ChatMessage, NvidiaModel } from '../types/chat';
+import type {
+  ArtifactItem,
+  AttachmentFile,
+  ChatMessage,
+  NvidiaModel,
+} from '../types/chat';
 import {
   extractTablesFromMarkdown,
   stripInlineMarkdown,
   type ExportFormat,
 } from '../utils/documentHelpers';
 import { extractArtifacts, parseThinkTags } from '../utils/messageParser';
-import { sanitizeWebUrl } from '../utils/webSearch';
+import { getWebSearchSourceLabel, sanitizeWebUrl } from '../utils/webSearch';
 import { ExportMenu } from './ExportMenu';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
@@ -42,6 +49,7 @@ interface MessageItemProps {
   onSwitchVariant: (messageId: string, nextIndex: number) => void;
   onEditUserMessage: (messageId: string, newText: string) => void;
   onOpenArtifact: (artifact: ArtifactItem) => void;
+  onDownloadAttachment?: (attachment: AttachmentFile) => void;
 }
 
 export const MessageItem: React.FC<MessageItemProps> = ({
@@ -57,6 +65,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   onSwitchVariant,
   onEditUserMessage,
   onOpenArtifact,
+  onDownloadAttachment,
 }) => {
   const [copied, setCopied] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -139,7 +148,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   if (message.role === 'user') {
     return (
-      <div className="group flex min-w-0 justify-end">
+      <div className="nuvra-msg-in group flex min-w-0 justify-end">
         <div
           className={`min-w-0 ${
             isEditing ? 'w-full max-w-[94%] sm:max-w-[78%]' : 'max-w-[88%] sm:max-w-[78%]'
@@ -186,35 +195,89 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   <div className="mb-2.5 flex flex-wrap gap-2">
                     {message.attachments.map((att) =>
                       att.kind === 'image' && att.dataUrl ? (
-                        <img
-                          key={att.id}
-                          src={att.dataUrl}
-                          alt={att.name}
-                          className="h-20 w-20 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700"
-                        />
+                        <div key={att.id} className="relative">
+                          <img
+                            src={att.dataUrl}
+                            alt={att.name}
+                            className="h-20 w-20 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700"
+                          />
+                          {att.remoteUploadId && onDownloadAttachment && (
+                            <button
+                              type="button"
+                              onClick={() => onDownloadAttachment(att)}
+                              aria-label={`Download ${att.name}`}
+                              title={`Download original ${att.name} from cPanel`}
+                              className="absolute right-1 bottom-1 inline-flex h-6 w-6 items-center justify-center rounded-md bg-zinc-900/75 text-white backdrop-blur-xs transition-colors hover:bg-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                            >
+                              <Download className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       ) : att.kind === 'image' ? (
                         <span
                           key={att.id}
-                          title="Image preview is kept in session memory and omitted after page reload to save browser storage."
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
+                          title={
+                            att.remoteUploadId
+                              ? 'Original image is stored on cPanel. Download to view full resolution.'
+                              : 'Image preview is kept in session memory and omitted after page reload to save browser storage.'
+                          }
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
                         >
                           <ImageIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span className="max-w-[160px] truncate">{att.name}</span>
-                          <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
-                            {att.meta ? `${att.meta} · session only` : 'Image · session only'}
+                          <span className="min-w-0 max-w-[160px] truncate">{att.name}</span>
+                          {att.storage === 'cpanel' && (
+                            <Cloud
+                              className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                              aria-label="Stored on cPanel"
+                            />
+                          )}
+                          <span className="shrink-0 font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                            {att.remoteUploadId
+                              ? att.meta || 'Image · cPanel'
+                              : att.meta
+                                ? `${att.meta} · session only`
+                                : 'Image · session only'}
                           </span>
+                          {att.remoteUploadId && onDownloadAttachment && (
+                            <button
+                              type="button"
+                              onClick={() => onDownloadAttachment(att)}
+                              aria-label={`Download ${att.name}`}
+                              title={`Download ${att.name} from cPanel`}
+                              className="ml-0.5 shrink-0 rounded p-0.5 text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                            >
+                              <Download className="h-3 w-3" />
+                            </button>
+                          )}
                         </span>
                       ) : (
                         <span
                           key={att.id}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white/70 px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-300"
                         >
                           <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span className="max-w-[180px] truncate">{att.name}</span>
+                          <span className="min-w-0 max-w-[180px] truncate">{att.name}</span>
+                          {att.storage === 'cpanel' && (
+                            <Cloud
+                              className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                              aria-label="Stored on cPanel"
+                            />
+                          )}
                           {att.meta && (
-                            <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                            <span className="shrink-0 font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
                               {att.meta}
                             </span>
+                          )}
+                          {att.remoteUploadId && onDownloadAttachment && (
+                            <button
+                              type="button"
+                              onClick={() => onDownloadAttachment(att)}
+                              aria-label={`Download ${att.name}`}
+                              title={`Download ${att.name} from cPanel`}
+                              className="ml-0.5 shrink-0 rounded p-0.5 text-zinc-500 transition-colors hover:bg-zinc-200/80 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                            >
+                              <Download className="h-3 w-3" />
+                            </button>
                           )}
                         </span>
                       )
@@ -249,7 +312,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   }
 
   return (
-    <article className="group min-w-0 w-full space-y-3">
+    <article className="nuvra-msg-in group min-w-0 w-full space-y-3">
       {/* Assistant header label */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
         <span className="font-serif text-sm font-medium text-zinc-900 dark:text-zinc-100">
@@ -271,18 +334,29 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         )}
       </div>
 
-      {/* DuckDuckGo Web Search Status & Sources */}
-      {(message.webSearchQuery || safeWebSources.length > 0 || message.webSearchWarning) && (
-        <div className="rounded-xl border border-zinc-200/90 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-900/50">
+      {/* Live Web Search Status & Sources */}
+      {(message.webSearchQuery ||
+        message.webSearchSearching ||
+        safeWebSources.length > 0 ||
+        message.webSearchWarning) && (
+        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/90 bg-zinc-50/80 transition-colors dark:border-zinc-800 dark:bg-zinc-900/50">
           {isStreaming &&
-          message.webSearchQuery &&
-          message.webSearchResults === undefined &&
-          !message.webSearchWarning ? (
-            <div className="flex items-center gap-2 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate">
-                Searching DuckDuckGo for &ldquo;{message.webSearchQuery}&rdquo;…
-              </span>
+          (message.webSearchSearching ||
+            (message.webSearchQuery &&
+              message.webSearchResults === undefined &&
+              !message.webSearchWarning)) ? (
+            <div className="relative">
+              <div className="flex items-center gap-2 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+                <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
+                </span>
+                <span className="nuvra-text-shimmer truncate font-medium">
+                  Searching the web for &ldquo;{message.webSearchQuery || '…'}&rdquo;…
+                </span>
+              </div>
+              <div className="h-[2px] w-full overflow-hidden bg-emerald-500/15 dark:bg-emerald-400/10">
+                <div className="nuvra-scan-bar" />
+              </div>
             </div>
           ) : safeWebSources.length > 0 ? (
             <>
@@ -290,17 +364,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 type="button"
                 onClick={() => setSourcesOpen((o) => !o)}
                 aria-expanded={sourcesOpen}
-                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  {sourcesOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
-                  )}
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
+                      sourcesOpen ? 'rotate-90 text-zinc-600 dark:text-zinc-200' : ''
+                    }`}
+                  />
                   <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="truncate">
-                    DuckDuckGo Web Search · {safeWebSources.length} source
+                    Web Search · {safeWebSources.length} source
                     {safeWebSources.length === 1 ? '' : 's'}
                   </span>
                 </span>
@@ -311,23 +385,33 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 )}
               </button>
               {sourcesOpen && (
-                <div className="space-y-2 border-t border-zinc-200/80 px-3.5 py-3 dark:border-zinc-800">
+                <div className="nuvra-accordion-in space-y-2 border-t border-zinc-200/80 px-3.5 py-3 dark:border-zinc-800">
                   {safeWebSources.map((src, idx) => (
                     <a
                       key={`${src.url}-${idx}`}
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block rounded-lg border border-zinc-200/80 bg-white px-3 py-2 transition-colors hover:border-emerald-500/60 hover:bg-emerald-50/30 dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-emerald-500/50 dark:hover:bg-emerald-950/20"
+                      className="block rounded-lg border border-zinc-200/80 bg-white px-3 py-2 transition-[transform,border-color,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-emerald-500/60 hover:bg-emerald-50/30 hover:shadow-xs dark:border-zinc-800 dark:bg-[#17191C] dark:hover:border-emerald-500/50 dark:hover:bg-emerald-950/20"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        <span className="min-w-0 truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                           [{idx + 1}] {src.title}
                         </span>
                         <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                        {src.displayUrl || src.url}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                        <span className="truncate font-mono text-emerald-700 dark:text-emerald-400">
+                          {src.displayUrl || src.url}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{getWebSearchSourceLabel(src.source)}</span>
+                        {src.publishedAt && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">{src.publishedAt}</span>
+                          </>
+                        )}
                       </div>
                       {src.snippet && (
                         <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
@@ -336,14 +420,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       )}
                     </a>
                   ))}
+                  {message.webSearchWarning && (
+                    <p className="pt-0.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300/90">
+                      {message.webSearchWarning}
+                    </p>
+                  )}
                 </div>
               )}
             </>
           ) : (
-            <div className="flex items-center gap-2 px-3.5 py-2 text-[11px] text-zinc-500 dark:text-zinc-400">
-              <Globe className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <div className="flex items-start gap-2 px-3.5 py-2 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
               <span>
-                {message.webSearchWarning || 'DuckDuckGo returned no matching results.'}
+                {message.webSearchWarning || 'No matching web results found.'}
               </span>
             </div>
           )}
@@ -352,20 +441,34 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
       {/* Collapsible Reasoning Trace */}
       {combinedReasoning && (
-        <div className="rounded-xl border border-zinc-200/90 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-900/50">
+        <div className="nuvra-chip-in overflow-hidden rounded-xl border border-zinc-200/90 bg-zinc-50/80 transition-colors dark:border-zinc-800 dark:bg-zinc-900/50">
           <button
             type="button"
             onClick={() => setThinkingOpen((o) => !o)}
             aria-expanded={thinkingOpen}
-            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:text-white"
           >
             <span className="flex items-center gap-2">
-              {thinkingOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
-              )}
-              <span>
+              <ChevronRight
+                className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                  thinkingOpen ? 'rotate-90 text-zinc-600 dark:text-zinc-200' : ''
+                }`}
+              />
+              <Brain
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  parsedThink.isThinking && isStreaming
+                    ? 'nuvra-brain-breathe text-emerald-600 dark:text-emerald-400'
+                    : 'text-zinc-400 dark:text-zinc-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={
+                  parsedThink.isThinking && isStreaming
+                    ? 'nuvra-text-shimmer font-medium'
+                    : undefined
+                }
+              >
                 {parsedThink.isThinking && isStreaming
                   ? 'Thinking…'
                   : 'Thought process'}
@@ -375,8 +478,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               {reasoningWordCount} words
             </span>
           </button>
+          {parsedThink.isThinking && isStreaming && !thinkingOpen && (
+            <div className="h-[2px] w-full overflow-hidden bg-emerald-500/15 dark:bg-emerald-400/10">
+              <div className="nuvra-scan-bar" />
+            </div>
+          )}
           {thinkingOpen && (
-            <div className="max-h-96 overflow-y-auto border-t border-zinc-200/80 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-zinc-800 dark:text-zinc-400">
+            <div className="nuvra-accordion-in max-h-96 overflow-y-auto border-t border-zinc-200/80 px-3.5 py-3 text-xs leading-relaxed text-zinc-600 whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-zinc-800 dark:text-zinc-400">
               {combinedReasoning}
             </div>
           )}
@@ -392,9 +500,18 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           theme={theme}
           onOpenArtifact={onOpenArtifact}
         />
-      ) : isStreaming && !displayError ? (
-        <div className="py-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Generating response…
+      ) : isStreaming && !displayError && !message.webSearchSearching ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="nuvra-chip-in inline-flex items-center gap-2.5 py-1 text-sm text-zinc-500 dark:text-zinc-400"
+        >
+          <span className="inline-flex items-center gap-1" aria-hidden="true">
+            <span className="nuvra-typing-dot nuvra-dot-delay-1 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <span className="nuvra-typing-dot nuvra-dot-delay-2 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <span className="nuvra-typing-dot nuvra-dot-delay-3 h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+          </span>
+          <span className="nuvra-text-shimmer font-medium">Generating response…</span>
         </div>
       ) : null}
 

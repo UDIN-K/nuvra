@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import {
   escapeCsvCell,
   extractTablesFromMarkdown,
+  formatFileSize,
+  getFileExtension,
   htmlToPlainMarkdown,
+  isCpanelUploadableFile,
+  isKnownBinaryFilename,
   isSupportedDocumentFile,
+  looksLikeBinarySample,
   matrixToMarkdownTable,
+  MAX_DOCUMENT_FILE_BYTES,
+  MAX_TEXT_FILE_BYTES,
+  MAX_UPLOAD_FILE_BYTES,
   normalizePdfText,
   parseCsvText,
   parseInlineRuns,
@@ -133,4 +141,40 @@ test('unwrapDocumentMarkdown, sanitizeFilename, truncateExtractedText, and matri
   assert.ok(tableMd.includes('| Col A | Col / B |'));
   assert.ok(htmlToPlainMarkdown('<h1>Hi</h1><script>alert(1)</script><p>Ok</p>').includes('Hi'));
   assert.ok(!htmlToPlainMarkdown('<script>alert(1)</script><p>Ok</p>').includes('alert'));
+});
+
+test('upload limits are raised to 100 MB and upload helpers classify files safely', () => {
+  const expected = 100 * 1024 * 1024;
+  assert.equal(MAX_UPLOAD_FILE_BYTES, expected);
+  assert.equal(MAX_TEXT_FILE_BYTES, expected);
+  assert.equal(MAX_DOCUMENT_FILE_BYTES, expected);
+
+  assert.equal(formatFileSize(0), '0 B');
+  assert.equal(formatFileSize(512), '512 B');
+  assert.equal(formatFileSize(600 * 1024), '600 KB');
+  assert.equal(formatFileSize(1.5 * 1024 * 1024), '1.5 MB');
+  assert.equal(formatFileSize(expected), '100 MB');
+
+  assert.equal(getFileExtension('archive.tar.gz'), 'gz');
+  assert.equal(getFileExtension('REPORT.PDF'), 'pdf');
+  assert.equal(getFileExtension('.htaccess'), '');
+  assert.equal(getFileExtension('Makefile'), '');
+  assert.equal(getFileExtension('folder/sub/app.tsx'), 'tsx');
+
+  for (const okName of ['doc.pdf', 'spec.docx', 'bundle.zip', 'App.tsx', 'notes.txt', 'data.log']) {
+    assert.equal(isCpanelUploadableFile(okName), true, `expected ${okName} to be allowed`);
+  }
+  for (const badName of ['shell.php', 'evil.phtml', 'phar.phar', 'run.exe', 'install.sh', '.htaccess', 'README']) {
+    assert.equal(isCpanelUploadableFile(badName), false, `expected ${badName} to be blocked`);
+  }
+
+  assert.equal(isKnownBinaryFilename('bundle.zip'), true);
+  assert.equal(isKnownBinaryFilename('clip.mp4', 'video/mp4'), true);
+  assert.equal(isKnownBinaryFilename('blob', 'application/octet-stream'), true);
+  assert.equal(isKnownBinaryFilename('server.log', 'text/plain'), false);
+
+  const textBuf = new TextEncoder().encode('hello world\nline 2').buffer;
+  const binBuf = new Uint8Array([0x50, 0x4b, 0x03, 0x00, 0x14]).buffer;
+  assert.equal(looksLikeBinarySample(textBuf), false);
+  assert.equal(looksLikeBinarySample(binBuf), true);
 });

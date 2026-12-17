@@ -27,6 +27,7 @@ import {
   deleteUserApiKey,
   getUserInitials,
   listUserApiKeys,
+  normalizeCpanelBaseUrl,
   parseBulkApiKeysInput,
   testCpanelHealth,
   updateUserApiKey,
@@ -235,26 +236,41 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   const handleSaveSyncConfig = () => {
-    const check = validateCpanelConfig(draftSync);
+    const cleaned: CpanelSyncConfig = {
+      ...draftSync,
+      apiBaseUrl: normalizeCpanelBaseUrl(draftSync.apiBaseUrl),
+    };
+    const check = validateCpanelConfig(cleaned);
     if (!check.valid) {
       setSyncFeedback({ ok: false, message: check.error || 'Invalid URL.' });
-      return false;
+      return null;
     }
-    onUpdateSyncConfig(draftSync);
+    setDraftSync(cleaned);
+    onUpdateSyncConfig(cleaned);
     setSyncFeedback({
       ok: true,
       message:
-        draftSync.mode === 'cpanel-api'
+        cleaned.mode === 'cpanel-api'
           ? 'Cloud server sync settings saved.'
           : 'Saved to browser-only storage.',
     });
-    return true;
+    return cleaned;
   };
 
   const handleTestApi = async () => {
+    const cleaned: CpanelSyncConfig = {
+      ...draftSync,
+      apiBaseUrl: normalizeCpanelBaseUrl(draftSync.apiBaseUrl),
+    };
+    const check = validateCpanelConfig(cleaned);
+    if (!check.valid) {
+      setSyncFeedback({ ok: false, message: check.error || 'Invalid URL.' });
+      return;
+    }
+    setDraftSync(cleaned);
     setSyncFeedback(null);
     setIsTestingApi(true);
-    const res = await testCpanelHealth(draftSync);
+    const res = await testCpanelHealth(cleaned);
     setIsTestingApi(false);
     setSyncFeedback(res);
   };
@@ -900,8 +916,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         type="button"
                         disabled={syncStatus === 'syncing'}
                         onClick={async () => {
-                          if (handleSaveSyncConfig()) {
-                            await onPushSync(draftSync);
+                          const saved = handleSaveSyncConfig();
+                          if (saved) {
+                            await onPushSync(saved);
                           }
                         }}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
@@ -917,8 +934,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         type="button"
                         disabled={syncStatus === 'syncing'}
                         onClick={async () => {
-                          if (handleSaveSyncConfig()) {
-                            await onPullSync(draftSync);
+                          const saved = handleSaveSyncConfig();
+                          if (saved) {
+                            await onPullSync(saved);
                           }
                         }}
                         className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"

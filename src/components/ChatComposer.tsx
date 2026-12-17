@@ -6,13 +6,15 @@ import {
   Brain,
   Check,
   ChevronDown,
+  Cloud,
+  Compass,
   Cpu,
   Eye,
   Feather,
   FileText,
-  Gauge,
   Globe,
   ImagePlus,
+  Layers,
   Loader2,
   Lock,
   Mic,
@@ -22,23 +24,41 @@ import {
   ScanText,
   SlidersHorizontal,
   Square,
+  Terminal,
   X,
+  Zap,
 } from 'lucide-react';
 import { AI_MODES, EFFORT_LEVELS, RESPONSE_STYLES } from '../data/models';
+import {
+  canUploadToCpanel,
+  uploadUserFile,
+  type CpanelUploadedFile,
+} from '../services/cpanelSyncClient';
 import type {
   AiModeId,
   AttachmentFile,
+  AuthSession,
+  CpanelSyncConfig,
   EffortLevel,
   HermesSkill,
   ModelCapabilityOverride,
   ModelCapabilityOverrides,
   NvidiaModel,
   ResponseStyleId,
+  WebSearchMode,
 } from '../types/chat';
 import { generateId } from '../utils/chatStorage';
 import {
+  formatFileSize,
+  getFileExtension,
+  isCpanelUploadableFile,
+  isKnownBinaryFilename,
   isSupportedDocumentFile,
-  MAX_TEXT_FILE_BYTES,
+  looksLikeBinarySample,
+  MAX_TEXT_PREVIEW_READ_BYTES,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_UPLOAD_LABEL,
+  truncateExtractedText,
 } from '../utils/documentHelpers';
 import { extractDocumentAttachment } from '../utils/documentParser';
 import {
@@ -54,11 +74,14 @@ interface ChatComposerProps {
   modelOverride?: ModelCapabilityOverride;
   modelOverrides?: ModelCapabilityOverrides;
   modelNotice?: string | null;
+  cpanelSyncConfig?: CpanelSyncConfig;
+  authSession?: AuthSession | null;
   styleId: ResponseStyleId;
   aiMode: AiModeId;
   effortLevel: EffortLevel;
   extendedThinking: boolean;
   webSearchEnabled?: boolean;
+  webSearchMode?: WebSearchMode;
   installedSkills: HermesSkill[];
   activeSkillIds: string[];
   systemPrompt: string;
@@ -94,7 +117,7 @@ interface ChatComposerProps {
 }
 
 const BASE_FILE_ACCEPT =
-  '.pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.css,.html,.csv,.sql,.svg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  '.pdf,.docx,.pptx,.xlsx,.zip,.txt,.md,.json,.xml,.yaml,.yml,.log,.ts,.tsx,.js,.jsx,.py,.css,.html,.htm,.csv,.sql,.svg,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const IMAGE_FILE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
@@ -104,11 +127,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   modelOverride,
   modelOverrides,
   modelNotice,
+  cpanelSyncConfig,
+  authSession,
   styleId,
   aiMode,
   effortLevel,
   extendedThinking,
   webSearchEnabled = false,
+  webSearchMode,
   installedSkills,
   activeSkillIds,
   systemPrompt,
@@ -151,13 +177,54 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [fileError, setFileError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
+  const [igniteState, setIgniteState] = useState<{
+    tick: number;
+    tone: ComposerTone;
+  } | null>(null);
+  const [webSwitchTick, setWebSwitchTick] = useState(0);
+  const [thinkSwitchTick, setThinkSwitchTick] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const prevConfigRef = useRef<{
+    effortLevel: EffortLevel;
+    aiMode: AiModeId;
+    extendedThinking: boolean;
+  } | null>(null);
   const isVoiceSupported = Boolean(getSpeechRecognitionCtor());
+  const cpanelUploadEnabled = canUploadToCpanel(cpanelSyncConfig, authSession);
+
+  useEffect(() => {
+    const prev = prevConfigRef.current;
+    prevConfigRef.current = { effortLevel, aiMode, extendedThinking };
+    if (!prev) return;
+    if (prev.effortLevel !== effortLevel) {
+      if (effortLevel === 'max' || effortLevel === 'high') {
+        setIgniteState((s) => ({
+          tick: (s?.tick ?? 0) + 1,
+          tone: effortLevel === 'max' ? 'max' : 'emerald',
+        }));
+      }
+      return;
+    }
+    if (prev.aiMode !== aiMode && aiMode !== 'standard') {
+      const modeTone = getAiModeVisual(aiMode).tone;
+      setIgniteState((s) => ({
+        tick: (s?.tick ?? 0) + 1,
+        tone: effortLevel === 'max' ? 'max' : modeTone,
+      }));
+      return;
+    }
+    if (!prev.extendedThinking && extendedThinking) {
+      setThinkSwitchTick((t) => t + 1);
+      if (effortLevel === 'max') {
+        setIgniteState((s) => ({ tick: (s?.tick ?? 0) + 1, tone: 'max' }));
+      }
+    }
+  }, [effortLevel, aiMode, extendedThinking]);
 
   useEffect(() => {
     if (prefillPrompt) {
@@ -207,15 +274,63 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const processFiles = async (files: File[]) => {
     if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 4 - attachments.length);
+    if (remainingSlots === 0) {
+      setFileError('You can attach up to 4 files per message.');
+      return;
+    }
+
     setIsReadingFiles(true);
     setFileError(null);
     const loaded: AttachmentFile[] = [];
     const errors: string[] = [];
 
+    const maybeUploadToCpanel = async (
+      file: File
+    ): Promise<{ ok: true; upload?: CpanelUploadedFile } | { ok: false; error: string }> => {
+      if (!cpanelUploadEnabled || !cpanelSyncConfig || !authSession) {
+        return { ok: true };
+      }
+      if (!isCpanelUploadableFile(file.name)) {
+        return {
+          ok: false,
+          error: `${file.name}: file type is not allowed for cPanel upload.`,
+        };
+      }
+      setProcessingStatus(`Uploading ${file.name} to cPanel (0%)…`);
+      const res = await uploadUserFile(cpanelSyncConfig, authSession, file, {
+        onProgress: (pct) =>
+          setProcessingStatus(`Uploading ${file.name} to cPanel (${pct}%)…`),
+      });
+      if (!res.ok || !res.upload) {
+        return {
+          ok: false,
+          error: `${file.name}: ${res.error || 'Upload to cPanel failed.'}`,
+        };
+      }
+      return { ok: true, upload: res.upload };
+    };
+
     try {
-      for (const file of files.slice(0, 4)) {
+      for (const file of files.slice(0, remainingSlots)) {
+        if (file.size <= 0) {
+          errors.push(`${file.name} is empty.`);
+          continue;
+        }
+        if (file.size > MAX_UPLOAD_FILE_BYTES) {
+          errors.push(`${file.name} exceeds the ${MAX_UPLOAD_LABEL} file size limit.`);
+          continue;
+        }
+
+        const sizeLabel = formatFileSize(file.size);
         const docFormat = isSupportedDocumentFile(file.name, file.type);
         if (docFormat) {
+          const uploadRes = await maybeUploadToCpanel(file);
+          if (!uploadRes.ok) {
+            errors.push(uploadRes.error);
+            continue;
+          }
+          const remote = uploadRes.upload;
           try {
             setProcessingStatus(`Reading ${file.name}…`);
             const extracted = await extractDocumentAttachment(file, {
@@ -229,53 +344,149 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               mimeType: file.type || `application/${docFormat}`,
               kind: 'document',
               content: extracted.content,
-              meta: extracted.meta,
+              meta: remote
+                ? `${extracted.meta} · ${sizeLabel} · cPanel`
+                : `${extracted.meta} · ${sizeLabel}`,
+              remoteUploadId: remote?.id,
+              storage: remote ? 'cpanel' : 'local',
             });
           } catch (err) {
-            errors.push(
-              err instanceof Error ? err.message : `Could not read ${file.name}.`
-            );
+            const reason = err instanceof Error ? err.message : 'extraction failed';
+            if (remote) {
+              loaded.push({
+                id: generateId('att'),
+                name: file.name,
+                size: file.size,
+                mimeType: file.type || `application/${docFormat}`,
+                kind: 'file',
+                content: `Original ${docFormat.toUpperCase()} (${sizeLabel}) uploaded to cPanel. Local text preview could not be extracted in the browser (${reason}).`,
+                meta: `${docFormat.toUpperCase()} · ${sizeLabel} · cPanel`,
+                remoteUploadId: remote.id,
+                storage: 'cpanel',
+              });
+            } else {
+              errors.push(
+                err instanceof Error ? err.message : `Could not read ${file.name}.`
+              );
+            }
           }
           continue;
         }
 
         if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
           if (file.size > MAX_RAW_IMAGE_BYTES) {
-            errors.push(`${file.name} exceeds the 4 MB image limit.`);
+            errors.push(`${file.name} exceeds the ${MAX_UPLOAD_LABEL} file size limit.`);
             continue;
           }
+          const uploadRes = await maybeUploadToCpanel(file);
+          if (!uploadRes.ok) {
+            errors.push(uploadRes.error);
+            continue;
+          }
+          const remote = uploadRes.upload;
           try {
+            setProcessingStatus(`Preparing preview for ${file.name}…`);
             const prepared = await compressImageToDataUrl(file);
             loaded.push({
               id: generateId('att'),
               name: file.name,
-              size: prepared.byteSize,
+              size: remote ? file.size : prepared.byteSize,
               mimeType: prepared.mimeType,
               kind: 'image',
               content: `[Image attached: ${file.name}]`,
               dataUrl: prepared.dataUrl,
-              meta: prepared.meta,
+              meta: remote ? `${sizeLabel} · cPanel` : prepared.meta,
+              remoteUploadId: remote?.id,
+              storage: remote ? 'cpanel' : 'local',
             });
           } catch (err) {
-            errors.push(
-              err instanceof Error ? err.message : `Could not process ${file.name}.`
-            );
+            if (remote) {
+              loaded.push({
+                id: generateId('att'),
+                name: file.name,
+                size: file.size,
+                mimeType: file.type || 'application/octet-stream',
+                kind: 'file',
+                content: `Original image (${sizeLabel}) uploaded to cPanel. Browser preview could not be generated.`,
+                meta: `IMG · ${sizeLabel} · cPanel`,
+                remoteUploadId: remote.id,
+                storage: 'cpanel',
+              });
+            } else {
+              errors.push(
+                err instanceof Error ? err.message : `Could not process ${file.name}.`
+              );
+            }
           }
           continue;
         }
 
-        if (file.size > MAX_TEXT_FILE_BYTES) {
-          errors.push(`${file.name} exceeds the 250 KB text file limit.`);
+        const sampleBuffer = await file.slice(0, 8192).arrayBuffer();
+        const isBinary =
+          isKnownBinaryFilename(file.name, file.type) ||
+          looksLikeBinarySample(sampleBuffer);
+
+        if (isBinary) {
+          if (!cpanelUploadEnabled) {
+            errors.push(
+              `${file.name} is a binary file. Sign in to cPanel to upload it, or attach a supported text, code, image, or document file.`
+            );
+            continue;
+          }
+          const uploadRes = await maybeUploadToCpanel(file);
+          if (!uploadRes.ok || !uploadRes.upload) {
+            errors.push(uploadRes.ok ? `Could not upload ${file.name}.` : uploadRes.error);
+            continue;
+          }
+          const remote = uploadRes.upload;
+          const extLabel = (getFileExtension(file.name) || 'BIN').toUpperCase();
+          loaded.push({
+            id: generateId('att'),
+            name: file.name,
+            size: file.size,
+            mimeType: file.type || remote.mimeType || 'application/octet-stream',
+            kind: 'file',
+            content: `Binary file (${sizeLabel}, ${file.type || extLabel}) stored on cPanel. Download it from the message chip to inspect.`,
+            meta: `${extLabel} · ${sizeLabel} · cPanel`,
+            remoteUploadId: remote.id,
+            storage: 'cpanel',
+          });
           continue;
         }
-        const content = await file.text();
+
+        const uploadRes = await maybeUploadToCpanel(file);
+        if (!uploadRes.ok) {
+          errors.push(uploadRes.error);
+          continue;
+        }
+        const remote = uploadRes.upload;
+        setProcessingStatus(`Reading ${file.name}…`);
+        const isPartialRead = file.size > MAX_TEXT_PREVIEW_READ_BYTES;
+        const rawSlice = await (
+          isPartialRead ? file.slice(0, MAX_TEXT_PREVIEW_READ_BYTES) : file
+        ).text();
+        const { text: trimmedText, truncated } = truncateExtractedText(rawSlice);
+        let finalContent = trimmedText;
+        if (isPartialRead && !truncated) {
+          finalContent += `\n\n[... showing leading excerpt of ${sizeLabel} file for prompt size limit ...]`;
+        }
+        if ((isPartialRead || truncated) && remote) {
+          finalContent += '\n(Full file stored on cPanel.)';
+        }
+        const metaParts = [sizeLabel];
+        if (isPartialRead || truncated) metaParts.push('excerpt');
+        if (remote) metaParts.push('cPanel');
+
         loaded.push({
           id: generateId('att'),
           name: file.name,
           size: file.size,
           mimeType: file.type || 'text/plain',
           kind: 'text',
-          content,
+          content: finalContent,
+          meta: metaParts.join(' · '),
+          remoteUploadId: remote?.id,
+          storage: remote ? 'cpanel' : 'local',
         });
       }
 
@@ -586,16 +797,67 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     !isGenerating &&
     !isReadingFiles;
 
+  const activeModeVisual = getAiModeVisual(activeAiMode.id);
+  const ActiveModeIcon = activeModeVisual.Icon;
+  const isMaxEffort = effortLevel === 'max';
+  const isHighEffort = effortLevel === 'high';
+  const hasModeRim = aiMode !== 'standard';
+  const hasActiveRim =
+    isDragging || isGenerating || isMaxEffort || isHighEffort || hasModeRim;
+
+  const rimClass = (() => {
+    if (isDragging) return 'nuvra-composer-rim nuvra-rim-emerald nuvra-rim-generating';
+    if (isMaxEffort) {
+      return isGenerating
+        ? 'nuvra-composer-rim nuvra-rim-max nuvra-rim-generating'
+        : 'nuvra-composer-rim nuvra-rim-max';
+    }
+    if (isHighEffort) {
+      return isGenerating
+        ? 'nuvra-composer-rim nuvra-rim-high nuvra-rim-generating'
+        : 'nuvra-composer-rim nuvra-rim-high';
+    }
+    if (hasModeRim) {
+      return `nuvra-composer-rim ${activeModeVisual.rimClass}${
+        isGenerating ? ' nuvra-rim-generating' : ''
+      }`;
+    }
+    if (isGenerating) return 'nuvra-composer-rim nuvra-rim-generating-base';
+    return 'bg-transparent';
+  })();
+
+  const haloClass = (() => {
+    if (isMaxEffort) {
+      return 'nuvra-halo-breathe bg-gradient-to-r from-amber-400/40 via-orange-400/30 to-emerald-400/35 dark:from-amber-400/30 dark:via-orange-400/20 dark:to-emerald-400/28';
+    }
+    if (isGenerating || isDragging) {
+      return 'nuvra-halo-breathe bg-gradient-to-r from-emerald-400/35 via-teal-400/25 to-emerald-500/30 dark:from-emerald-400/28 dark:via-teal-400/20 dark:to-emerald-500/24';
+    }
+    if (isHighEffort) {
+      return 'opacity-55 bg-gradient-to-r from-emerald-400/22 via-amber-300/18 to-emerald-400/20 dark:from-emerald-400/18 dark:via-amber-400/14 dark:to-emerald-400/18';
+    }
+    if (hasModeRim) {
+      return activeModeVisual.haloClass;
+    }
+    return 'opacity-0';
+  })();
+
+  const popoverAnimClass = centered
+    ? 'top-full mt-2 nuvra-popover-down'
+    : 'bottom-full mb-2 nuvra-popover-up';
+
+  const isThinkingActive =
+    modelCapabilities.supportsReasoning &&
+    (modelCapabilities.reasoningMode === 'always' || extendedThinking);
+
   return (
-    <div ref={containerRef} className="relative w-full min-w-0">
+    <div ref={containerRef} className="relative z-20 w-full min-w-0">
       {/* Parameters Popover */}
       {openMenu === 'params' && (
         <div
           role="dialog"
           aria-label="Model parameters"
-          className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -791,9 +1053,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI mode"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-80 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(20rem,50dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             AI execution mode
@@ -801,6 +1061,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           <div className="space-y-0.5">
             {AI_MODES.map((mode) => {
               const active = mode.id === aiMode;
+              const visual = getAiModeVisual(mode.id);
+              const ModeIcon = visual.Icon;
               return (
                 <button
                   key={mode.id}
@@ -809,20 +1071,33 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeAiMode(mode.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                  className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
                     active
-                      ? 'bg-emerald-50/80 text-zinc-950 dark:bg-emerald-950/35 dark:text-white'
+                      ? visual.popoverActiveClass
                       : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
                   }`}
                 >
-                  <div>
-                    <div className="text-xs font-semibold">{mode.name}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {mode.description}
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                        active
+                          ? visual.iconBadgeActiveClass
+                          : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+                      }`}
+                    >
+                      <ModeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold">{mode.name}</div>
+                      <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {mode.description}
+                      </div>
                     </div>
                   </div>
                   {active && (
-                    <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <Check
+                      className={`nuvra-pop-in mt-1 h-3.5 w-3.5 shrink-0 ${visual.checkClass}`}
+                    />
                   )}
                 </button>
               );
@@ -840,16 +1115,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               ? 'Choose reasoning effort level'
               : 'Choose output depth level'
           }
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-80 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,52dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             {modelCapabilities.supportsReasoning ? 'Reasoning effort' : 'Output depth'}
           </div>
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {EFFORT_LEVELS.map((lvl) => {
               const active = lvl.id === effortLevel;
+              const isMaxOption = lvl.id === 'max';
+              const isHighOption = lvl.id === 'high';
               return (
                 <button
                   key={lvl.id}
@@ -858,25 +1133,68 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeEffortLevel(lvl.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                    active
-                      ? 'bg-emerald-50/80 text-zinc-950 dark:bg-emerald-950/35 dark:text-white'
+                  className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color,border-color] duration-150 active:scale-[0.99] ${
+                    isMaxOption
+                      ? active
+                        ? 'nuvra-sheen-max bg-gradient-to-r from-amber-50 via-orange-50/70 to-emerald-50/70 text-amber-950 ring-1 ring-inset ring-amber-400/60 dark:from-amber-950/65 dark:via-orange-950/40 dark:to-emerald-950/45 dark:text-amber-100 dark:ring-amber-400/45'
+                        : 'bg-gradient-to-r from-amber-50/45 to-transparent text-zinc-800 ring-1 ring-inset ring-amber-300/35 hover:from-amber-50 hover:ring-amber-400/50 dark:from-amber-950/25 dark:text-zinc-200 dark:ring-amber-500/20 dark:hover:from-amber-950/45'
+                      : isHighOption && active
+                      ? 'bg-emerald-50/85 text-zinc-950 ring-1 ring-inset ring-emerald-500/25 dark:bg-emerald-950/40 dark:text-white dark:ring-emerald-400/25'
+                      : active
+                      ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
                       : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
                   }`}
                 >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold">
-                      <span>{lvl.name}</span>
-                      <span className="font-mono text-[10px] font-normal text-zinc-400 tabular-nums">
-                        · {lvl.recommendedMaxTokens} tok
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {lvl.description}
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                        isMaxOption
+                          ? 'bg-amber-100/90 dark:bg-amber-500/20'
+                          : isHighOption
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15'
+                          : 'bg-zinc-100 dark:bg-zinc-800'
+                      }`}
+                    >
+                      <EffortMeter level={lvl.id} animated={isMaxOption} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span>{lvl.name}</span>
+                        {isMaxOption && (
+                          <Zap
+                            className="h-3 w-3 shrink-0 fill-amber-500 text-amber-600 dark:fill-amber-400 dark:text-amber-300"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          className={`font-mono text-[10px] font-normal tabular-nums ${
+                            isMaxOption && active
+                              ? 'text-amber-800/80 dark:text-amber-200/80'
+                              : 'text-zinc-400'
+                          }`}
+                        >
+                          · {lvl.recommendedMaxTokens} tok
+                        </span>
+                      </div>
+                      <div
+                        className={`mt-0.5 text-[11px] ${
+                          isMaxOption && active
+                            ? 'text-amber-900/80 dark:text-amber-200/80'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {lvl.description}
+                      </div>
                     </div>
                   </div>
                   {active && (
-                    <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <Check
+                      className={`nuvra-pop-in mt-1 h-3.5 w-3.5 shrink-0 ${
+                        isMaxOption
+                          ? 'text-amber-600 dark:text-amber-300'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
                   )}
                 </button>
               );
@@ -895,9 +1213,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose response style"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             Response style
@@ -913,7 +1229,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChangeStyle(style.id);
                     setOpenMenu('none');
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-[background-color,transform,color] duration-150 active:scale-[0.99] ${
                     active
                       ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
                       : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
@@ -926,7 +1242,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     </div>
                   </div>
                   {active && (
-                    <Check className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <Check className="nuvra-pop-in mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   )}
                 </button>
               );
@@ -940,9 +1256,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Toggle active Hermes skills"
-          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
@@ -1034,9 +1348,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div
           role="dialog"
           aria-label="Choose AI model"
-          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-800 dark:bg-[#1D2024] ${
-            centered ? 'top-full mt-2' : 'bottom-full mb-2'
-          }`}
+          className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-800 dark:bg-[#1D2024] ${popoverAnimClass}`}
         >
           {models.length > 6 && (
             <div className="p-1 pb-1.5">
@@ -1165,20 +1477,54 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
-      {/* Main Composer Box */}
+      {/* Soft mode-aware ambient halo behind composer */}
       <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -inset-x-1.5 -inset-y-1 z-0 rounded-[24px] blur-lg transition-opacity duration-500 ${haloClass}`}
+      />
+
+      {/* Main Composer Box with Animated Rim Shell */}
+      <div
+        data-testid="composer-shell"
+        data-effort={effortLevel}
+        data-ai-mode={aiMode}
+        data-generating={isGenerating ? 'true' : 'false'}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`rounded-2xl border bg-white px-2.5 py-2.5 sm:p-3 shadow-sm transition-all focus-within:ring-2 focus-within:ring-emerald-600/15 dark:bg-[#1D2024] ${
-          isDragging
-            ? 'border-emerald-600 ring-2 ring-emerald-600/20'
-            : 'border-zinc-200 focus-within:border-zinc-300 dark:border-zinc-800 dark:focus-within:border-zinc-700'
+        className={`nuvra-composer-shell z-10 ${rimClass} ${
+          isDragging ? 'scale-[1.006] shadow-lg' : isMaxEffort ? 'shadow-md' : 'shadow-sm'
+        } ${
+          isMaxEffort
+            ? 'focus-within:ring-2 focus-within:ring-amber-500/25'
+            : hasModeRim
+            ? activeModeVisual.focusRingClass
+            : 'focus-within:ring-2 focus-within:ring-emerald-600/15'
         }`}
       >
+        <div
+          className={`relative rounded-[16px] bg-white px-2.5 py-2.5 sm:p-3 transition-[background-color,box-shadow] duration-200 dark:bg-[#1D2024] ${
+            hasActiveRim
+              ? 'ring-1 ring-inset ring-white/50 dark:ring-white/5'
+              : 'ring-1 ring-zinc-200 focus-within:ring-zinc-300 dark:ring-zinc-800 dark:focus-within:ring-zinc-700'
+          }`}
+        >
+          {igniteState && (
+            <div
+              key={igniteState.tick}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[16px]"
+            >
+              <div
+                className={`nuvra-ignite-bar ${getIgniteGradientClass(igniteState.tone)}`}
+              />
+            </div>
+          )}
+
+          <div className="relative z-10">
         {activeSkills.length > 0 && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {activeSkills.map((skill) => (
@@ -1188,7 +1534,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 onClick={() => onToggleActiveSkill(skill.id)}
                 aria-label={`Deactivate skill ${skill.name}`}
                 title={`Active Hermes skill: ${skill.name} (click to remove)`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60 whitespace-nowrap"
+                className="nuvra-chip-in inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50/70 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100/70 active:scale-[0.97] dark:border-emerald-500/30 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60 whitespace-nowrap"
               >
                 <Blocks className="h-3 w-3 shrink-0" />
                 <span>{skill.name}</span>
@@ -1203,7 +1549,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {attachments.map((file) => (
               <div
                 key={file.id}
-                className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                className="nuvra-chip-in flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
               >
                 {file.kind === 'image' && file.dataUrl ? (
                   <img
@@ -1221,6 +1567,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   />
                 )}
                 <span className="max-w-[140px] truncate">{file.name}</span>
+                {file.storage === 'cpanel' && (
+                  <Cloud
+                    className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                    aria-label="Stored on cPanel"
+                  />
+                )}
                 {file.meta && (
                   <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">
                     {file.meta}
@@ -1408,17 +1760,40 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label={`AI mode: ${activeAiMode.name}`}
               aria-expanded={openMenu === 'mode'}
               title={`AI mode: ${activeAiMode.name}`}
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
-                aiMode !== 'standard' || openMenu === 'mode'
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                aiMode !== 'standard'
+                  ? activeModeVisual.buttonActiveClass
+                  : openMenu === 'mode'
+                  ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
                   : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Cpu className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
-              <span className="hidden sm:inline font-normal text-zinc-400 dark:text-zinc-500">
-                Mode:
+              <span
+                key={activeAiMode.id}
+                className="nuvra-pop-in inline-flex items-center gap-1"
+              >
+                <ActiveModeIcon
+                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${
+                    aiMode === 'self-improve' && isGenerating
+                      ? 'nuvra-spin-slow'
+                      : aiMode === 'research' && isGenerating
+                      ? 'nuvra-compass-seek'
+                      : aiMode !== 'standard'
+                      ? 'opacity-100'
+                      : 'opacity-80'
+                  }`}
+                />
+                <span
+                  className={`hidden sm:inline font-normal ${
+                    aiMode !== 'standard'
+                      ? 'opacity-70'
+                      : 'text-zinc-400 dark:text-zinc-500'
+                  }`}
+                >
+                  Mode:
+                </span>
+                <span>{activeAiMode.shortLabel}</span>
               </span>
-              <span>{activeAiMode.shortLabel}</span>
             </button>
 
             <button
@@ -1437,17 +1812,43 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   ? `Reasoning effort: ${activeEffort.name}`
                   : `Output depth: ${activeEffort.name}`
               }
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
-                effortLevel !== 'medium' || openMenu === 'effort'
-                  ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap shrink-0 ${
+                isMaxEffort
+                  ? 'nuvra-sheen-max bg-gradient-to-r from-amber-100 via-orange-50 to-emerald-50 font-semibold text-amber-950 ring-1 ring-inset ring-amber-400/70 shadow-2xs hover:from-amber-200/80 hover:to-emerald-100/70 focus-visible:ring-amber-500 dark:from-amber-950/80 dark:via-orange-950/55 dark:to-emerald-950/60 dark:text-amber-100 dark:ring-amber-400/55'
+                  : isHighEffort
+                  ? 'bg-emerald-50/90 text-emerald-800 ring-1 ring-inset ring-emerald-500/25 hover:bg-emerald-100/75 focus-visible:ring-emerald-600 dark:bg-emerald-950/55 dark:text-emerald-200 dark:ring-emerald-400/25'
+                  : effortLevel !== 'medium' || openMenu === 'effort'
+                  ? 'bg-zinc-100 text-zinc-900 focus-visible:ring-emerald-600 dark:bg-zinc-800 dark:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
-              <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 opacity-80" />
-              <span className="hidden sm:inline font-normal text-zinc-400 dark:text-zinc-500">
-                Effort:
+              <span
+                key={activeEffort.id}
+                className="nuvra-pop-in relative z-10 inline-flex items-center gap-1"
+              >
+                <EffortMeter
+                  level={effortLevel}
+                  animated={isMaxEffort || (isHighEffort && isGenerating)}
+                />
+                <span
+                  className={`hidden sm:inline font-normal ${
+                    isMaxEffort
+                      ? 'text-amber-800/80 dark:text-amber-200/80'
+                      : isHighEffort
+                      ? 'text-emerald-700/75 dark:text-emerald-300/75'
+                      : 'text-zinc-400 dark:text-zinc-500'
+                  }`}
+                >
+                  Effort:
+                </span>
+                <span>{activeEffort.name}</span>
+                {isMaxEffort && (
+                  <Zap
+                    className="h-3 w-3 shrink-0 fill-amber-500 text-amber-600 dark:fill-amber-400 dark:text-amber-300"
+                    aria-hidden="true"
+                  />
+                )}
               </span>
-              <span>{activeEffort.name}</span>
             </button>
 
             <button
@@ -1458,7 +1859,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label={`Response style: ${activeStyle.name}`}
               aria-expanded={openMenu === 'style'}
               title={`Response style: ${activeStyle.name}`}
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 styleId !== 'normal' || openMenu === 'style'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
                   : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -1488,21 +1889,34 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'Thinking enabled (click to disable)'
                     : 'Thinking disabled (click to enable)'
                 }
-                className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                   modelCapabilities.reasoningMode === 'always'
-                    ? 'cursor-default bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    ? 'cursor-default bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
                     : extendedThinking
-                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20 dark:hover:bg-emerald-950/70'
                     : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                 }`}
               >
-                <Brain className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                <span>
-                  {modelCapabilities.reasoningMode === 'always' ? 'Reasoning' : 'Thinking'}
+                <span
+                  key={thinkSwitchTick}
+                  className={
+                    thinkSwitchTick > 0
+                      ? 'nuvra-pop-in inline-flex items-center gap-1'
+                      : 'inline-flex items-center gap-1'
+                  }
+                >
+                  <Brain
+                    className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${
+                      isThinkingActive && isGenerating ? 'nuvra-brain-breathe' : ''
+                    }`}
+                  />
+                  <span>
+                    {modelCapabilities.reasoningMode === 'always' ? 'Reasoning' : 'Thinking'}
+                  </span>
+                  {modelCapabilities.reasoningMode === 'always' && (
+                    <Lock className="h-2.5 w-2.5 opacity-70 shrink-0" aria-hidden="true" />
+                  )}
                 </span>
-                {modelCapabilities.reasoningMode === 'always' && (
-                  <Lock className="h-2.5 w-2.5 opacity-70 shrink-0" aria-hidden="true" />
-                )}
               </button>
             )}
 
@@ -1514,9 +1928,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-label="Select active skills"
               aria-expanded={openMenu === 'skills'}
               title="Select active skills"
-              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 activeSkills.length > 0 || openMenu === 'skills'
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
                   : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
               }`}
             >
@@ -1543,8 +1957,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 }
                 title={
                   modelCapabilities.supportsVision
-                    ? 'Attach PDF, DOCX, XLSX, PPTX, code, or image (or paste with Ctrl+V)'
-                    : 'Attach PDF, DOCX, XLSX, PPTX, or code (switch to a Vision model for images)'
+                    ? `Attach PDF, DOCX, XLSX, PPTX, ZIP, code, or image up to ${MAX_UPLOAD_LABEL}${cpanelUploadEnabled ? ' (saved to cPanel)' : ''} — or paste with Ctrl+V`
+                    : `Attach PDF, DOCX, XLSX, PPTX, ZIP, or code up to ${MAX_UPLOAD_LABEL}${cpanelUploadEnabled ? ' (saved to cPanel)' : ''} — switch to a Vision model for images`
                 }
                 className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 shrink-0"
               >
@@ -1561,7 +1975,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   disabled={isReadingFiles}
                   onClick={() => imageInputRef.current?.click()}
                   aria-label="Attach image for vision analysis"
-                  title="Attach image for vision analysis (or paste with Ctrl+V)"
+                  title={`Attach image up to ${MAX_UPLOAD_LABEL}${cpanelUploadEnabled ? ' (saved to cPanel)' : ''} — or paste with Ctrl+V`}
                   className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-950/50 dark:hover:text-sky-300 shrink-0"
                 >
                   <ImagePlus className="h-4 w-4" />
@@ -1590,34 +2004,62 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </button>
               )}
 
-              {onToggleWebSearch && (
-                <button
-                  type="button"
-                  onClick={onToggleWebSearch}
-                  aria-pressed={webSearchEnabled}
-                  aria-label={
-                    webSearchEnabled
-                      ? 'Disable DuckDuckGo web search'
-                      : 'Enable free DuckDuckGo web search'
-                  }
-                  title={
-                    webSearchEnabled
-                      ? 'DuckDuckGo Web Search active — replies include live web sources (click to disable)'
-                      : 'Free DuckDuckGo Web Search (no API key needed)'
-                  }
-                  className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
-                    webSearchEnabled
-                      ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
-                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    Web
-                    {webSearchEnabled && <span className="hidden sm:inline"> · DDG</span>}
-                  </span>
-                </button>
-              )}
+              {onToggleWebSearch && (() => {
+                const resolvedWebMode: WebSearchMode =
+                  webSearchMode ?? (webSearchEnabled ? 'on' : 'auto');
+                const modeLabel =
+                  resolvedWebMode === 'auto'
+                    ? 'Auto'
+                    : resolvedWebMode === 'on'
+                    ? 'On'
+                    : 'Off';
+                const modeAria =
+                  resolvedWebMode === 'auto'
+                    ? 'Web search: Auto (AI decides when to search)'
+                    : resolvedWebMode === 'on'
+                    ? 'Web search: Always on'
+                    : 'Web search: Off';
+                const modeTitle =
+                  resolvedWebMode === 'auto'
+                    ? 'Web Search Auto — AI automatically searches when needed (click for Always on)'
+                    : resolvedWebMode === 'on'
+                    ? 'Web Search Always on — every prompt searches the web (click to turn off)'
+                    : 'Web Search Off — click to enable Auto search';
+                const modeClass =
+                  resolvedWebMode === 'on'
+                    ? 'bg-emerald-100/90 text-emerald-800 ring-1 ring-inset ring-emerald-500/30 hover:bg-emerald-200/70 dark:bg-emerald-950/75 dark:text-emerald-200 dark:ring-emerald-400/30 dark:hover:bg-emerald-950'
+                    : resolvedWebMode === 'auto'
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/15 hover:bg-emerald-100/70 dark:bg-emerald-950/45 dark:text-emerald-300 dark:ring-emerald-400/15 dark:hover:bg-emerald-950/70'
+                    : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWebSwitchTick((t) => t + 1);
+                      onToggleWebSearch();
+                    }}
+                    aria-label={modeAria}
+                    title={modeTitle}
+                    className={`inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${modeClass}`}
+                  >
+                    <span
+                      key={webSwitchTick}
+                      className={
+                        webSwitchTick > 0
+                          ? 'nuvra-pop-in inline-flex items-center gap-1 sm:gap-1.5'
+                          : 'inline-flex items-center gap-1 sm:gap-1.5'
+                      }
+                    >
+                      <Globe
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          webSwitchTick > 0 ? 'nuvra-spin-once' : ''
+                        }`}
+                      />
+                      <span>Web · {modeLabel}</span>
+                    </span>
+                  </button>
+                );
+              })()}
 
               <button
                 type="button"
@@ -1660,7 +2102,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   />
                 )}
                 <span className="truncate">{activeModel?.name || modelId}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                    openMenu === 'model' ? 'rotate-180 text-zinc-600 dark:text-zinc-200' : ''
+                  }`}
+                />
               </button>
 
               {isGenerating ? (
@@ -1668,7 +2114,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   type="button"
                   onClick={onStop}
                   aria-label="Stop generating"
-                  className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-900 text-white transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300 shrink-0"
+                  className={`nuvra-stop-ring nuvra-pop-in inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-900 text-white transition-[background-color,transform] duration-150 hover:bg-zinc-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300 shrink-0 ${
+                    isMaxEffort
+                      ? 'nuvra-stop-ring-max focus-visible:ring-amber-500'
+                      : 'focus-visible:ring-emerald-600'
+                  }`}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
@@ -1678,12 +2128,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   onClick={handleSubmit}
                   disabled={!canSend}
                   aria-label="Send message"
-                  className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-emerald-600 text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 shrink-0"
+                  className={`group inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-white transition-[background-color,transform,color,box-shadow] duration-150 active:scale-95 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none focus-visible:outline-none focus-visible:ring-2 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600 shrink-0 ${
+                    isMaxEffort
+                      ? 'bg-amber-600 shadow-xs hover:bg-amber-700 focus-visible:ring-amber-500 dark:bg-amber-500 dark:text-zinc-950 dark:hover:bg-amber-400'
+                      : 'bg-emerald-600 shadow-xs hover:bg-emerald-700 focus-visible:ring-emerald-600'
+                  }`}
                 >
-                  <ArrowUp className="h-4 w-4" />
+                  <ArrowUp className="h-4 w-4 transition-transform duration-150 group-enabled:group-hover:-translate-y-0.5" />
                 </button>
               )}
             </div>
+          </div>
+        </div>
           </div>
         </div>
       </div>
@@ -1691,7 +2147,156 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   );
 };
 
-const MAX_RAW_IMAGE_BYTES = 4_000_000;
+type ComposerTone = 'max' | 'emerald' | 'indigo' | 'teal' | 'sky';
+
+function getIgniteGradientClass(tone: ComposerTone): string {
+  switch (tone) {
+    case 'max':
+      return 'bg-gradient-to-r from-transparent via-amber-400/25 to-transparent dark:via-amber-300/18';
+    case 'indigo':
+      return 'bg-gradient-to-r from-transparent via-indigo-400/20 to-transparent dark:via-indigo-300/15';
+    case 'teal':
+      return 'bg-gradient-to-r from-transparent via-teal-400/20 to-transparent dark:via-teal-300/15';
+    case 'sky':
+      return 'bg-gradient-to-r from-transparent via-sky-400/20 to-transparent dark:via-sky-300/15';
+    default:
+      return 'bg-gradient-to-r from-transparent via-emerald-400/20 to-transparent dark:via-emerald-300/15';
+  }
+}
+
+function getAiModeVisual(modeId: AiModeId) {
+  switch (modeId) {
+    case 'self-improve':
+      return {
+        Icon: RefreshCw,
+        tone: 'emerald' as ComposerTone,
+        rimClass: 'nuvra-rim-emerald',
+        haloClass:
+          'opacity-45 bg-gradient-to-r from-emerald-400/25 via-teal-300/15 to-emerald-400/20 dark:from-emerald-400/20 dark:via-teal-400/12 dark:to-emerald-400/18',
+        focusRingClass: 'focus-within:ring-2 focus-within:ring-emerald-600/20',
+        buttonActiveClass:
+          'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20',
+        popoverActiveClass:
+          'bg-emerald-50/85 text-zinc-950 dark:bg-emerald-950/35 dark:text-white',
+        iconBadgeActiveClass:
+          'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300',
+        checkClass: 'text-emerald-600 dark:text-emerald-400',
+      };
+    case 'agentic-code':
+      return {
+        Icon: Terminal,
+        tone: 'indigo' as ComposerTone,
+        rimClass: 'nuvra-rim-indigo',
+        haloClass:
+          'opacity-45 bg-gradient-to-r from-indigo-400/25 via-blue-300/15 to-indigo-500/20 dark:from-indigo-400/22 dark:via-blue-400/12 dark:to-indigo-500/18',
+        focusRingClass: 'focus-within:ring-2 focus-within:ring-indigo-500/20',
+        buttonActiveClass:
+          'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-500/20 hover:bg-indigo-100/70 dark:bg-indigo-950/55 dark:text-indigo-300 dark:ring-indigo-400/25',
+        popoverActiveClass:
+          'bg-indigo-50/85 text-zinc-950 dark:bg-indigo-950/40 dark:text-white',
+        iconBadgeActiveClass:
+          'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300',
+        checkClass: 'text-indigo-600 dark:text-indigo-400',
+      };
+    case 'architect':
+      return {
+        Icon: Layers,
+        tone: 'teal' as ComposerTone,
+        rimClass: 'nuvra-rim-teal',
+        haloClass:
+          'opacity-45 bg-gradient-to-r from-teal-400/25 via-emerald-300/15 to-teal-500/20 dark:from-teal-400/22 dark:via-emerald-400/12 dark:to-teal-500/18',
+        focusRingClass: 'focus-within:ring-2 focus-within:ring-teal-600/20',
+        buttonActiveClass:
+          'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-500/25 hover:bg-teal-100/70 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-400/25',
+        popoverActiveClass:
+          'bg-teal-50/85 text-zinc-950 dark:bg-teal-950/40 dark:text-white',
+        iconBadgeActiveClass:
+          'bg-teal-100 text-teal-700 dark:bg-teal-900/60 dark:text-teal-300',
+        checkClass: 'text-teal-600 dark:text-teal-400',
+      };
+    case 'research':
+      return {
+        Icon: Compass,
+        tone: 'sky' as ComposerTone,
+        rimClass: 'nuvra-rim-sky',
+        haloClass:
+          'opacity-45 bg-gradient-to-r from-sky-400/25 via-teal-300/15 to-emerald-400/20 dark:from-sky-400/22 dark:via-teal-400/12 dark:to-emerald-400/18',
+        focusRingClass: 'focus-within:ring-2 focus-within:ring-sky-500/20',
+        buttonActiveClass:
+          'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-500/25 hover:bg-sky-100/70 dark:bg-sky-950/55 dark:text-sky-300 dark:ring-sky-400/25',
+        popoverActiveClass:
+          'bg-sky-50/85 text-zinc-950 dark:bg-sky-950/40 dark:text-white',
+        iconBadgeActiveClass:
+          'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300',
+        checkClass: 'text-sky-600 dark:text-sky-400',
+      };
+    default:
+      return {
+        Icon: Cpu,
+        tone: 'emerald' as ComposerTone,
+        rimClass: '',
+        haloClass: 'opacity-0',
+        focusRingClass: 'focus-within:ring-2 focus-within:ring-emerald-600/15',
+        buttonActiveClass:
+          'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100',
+        popoverActiveClass:
+          'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white',
+        iconBadgeActiveClass:
+          'bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100',
+        checkClass: 'text-emerald-600 dark:text-emerald-400',
+      };
+  }
+}
+
+const EFFORT_BAR_HEIGHTS = ['h-1', 'h-1.5', 'h-2.5', 'h-3'] as const;
+const EFFORT_BAR_DELAYS = [
+  'nuvra-bar-delay-1',
+  'nuvra-bar-delay-2',
+  'nuvra-bar-delay-3',
+  'nuvra-bar-delay-4',
+] as const;
+
+function EffortMeter({
+  level,
+  animated = false,
+}: {
+  level: EffortLevel;
+  animated?: boolean;
+}) {
+  const filledCount =
+    level === 'max' ? 4 : level === 'high' ? 3 : level === 'medium' ? 2 : 1;
+  const activeColor =
+    level === 'max'
+      ? 'bg-amber-600 dark:bg-amber-400'
+      : level === 'high'
+      ? 'bg-emerald-600 dark:bg-emerald-400'
+      : 'bg-zinc-600 dark:bg-zinc-300';
+
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-3.5 items-end gap-[1.5px] shrink-0"
+    >
+      {EFFORT_BAR_HEIGHTS.map((heightClass, idx) => {
+        const lit = idx < filledCount;
+        return (
+          <span
+            key={heightClass}
+            className={`w-[2px] rounded-[1px] transition-[background-color,opacity,transform] duration-200 ${heightClass} ${
+              lit
+                ? `${activeColor} ${
+                    animated ? `nuvra-bar-charge ${EFFORT_BAR_DELAYS[idx]}` : ''
+                  }`
+                : 'bg-zinc-300/90 dark:bg-zinc-600/80'
+            }`}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+const MAX_RAW_IMAGE_BYTES = MAX_UPLOAD_FILE_BYTES;
 const SMALL_IMAGE_PASSTHROUGH_BYTES = 300_000;
 const MAX_IMAGE_DIMENSION = 1280;
 const MAX_ENCODED_DATA_URL_LENGTH = 2_500_000;
@@ -1763,34 +2368,39 @@ async function compressImageToDataUrl(file: File): Promise<{
     const canvas = document.createElement('canvas');
     canvas.width = targetW;
     canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error(`Browser canvas unavailable to process ${file.name}.`);
-    }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error(`Browser canvas unavailable to process ${file.name}.`);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-    let mimeType = 'image/jpeg';
+      let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const mimeType = 'image/jpeg';
 
-    if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-    }
-    if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
-      throw new Error(
-        `${file.name} is still too large after compression. Try a smaller image.`
-      );
-    }
+      if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
+        dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+      }
+      if (dataUrl.length > MAX_ENCODED_DATA_URL_LENGTH) {
+        throw new Error(
+          `${file.name} is still too large after compression. Try a smaller image.`
+        );
+      }
 
-    const byteSize = estimateDataUrlBytes(dataUrl);
-    const kb = Math.max(1, Math.round(byteSize / 1024));
-    return {
-      dataUrl,
-      mimeType,
-      byteSize,
-      meta: `IMG · ${targetW}×${targetH} · ${kb} KB`,
-    };
+      const byteSize = estimateDataUrlBytes(dataUrl);
+      const kb = Math.max(1, Math.round(byteSize / 1024));
+      return {
+        dataUrl,
+        mimeType,
+        byteSize,
+        meta: `IMG · ${targetW}×${targetH} · ${kb} KB`,
+      };
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

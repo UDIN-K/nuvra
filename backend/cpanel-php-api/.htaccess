@@ -3,6 +3,9 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Block direct web access to private user uploads (must go through GET /uploads/{id})
+    RewriteRule ^uploads(/|$) - [F,L,NC]
+
     # Preserve Authorization header on Apache CGI / FastCGI / LiteSpeed (cPanel)
     RewriteCond %{HTTP:Authorization} ^(.*)
     RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
@@ -14,7 +17,7 @@ Options -Indexes
 </IfModule>
 
 <IfModule mod_authz_core.c>
-    <FilesMatch "^(config\.php|config\.example\.php|schema\.sql|README\.md)$">
+    <FilesMatch "^(config\.php|config\.example\.php|schema\.sql|README\.md|\.user\.ini)$">
         Require all denied
     </FilesMatch>
 </IfModule>

@@ -53,8 +53,14 @@ const MAX_TEXT_LENGTH = 400_000;
 const MAX_CONTENT_PARTS = 20;
 const MAX_IMAGES_PER_REQUEST = 6;
 const MAX_IMAGE_DATA_URL_LENGTH = 6_000_000;
-const WEB_SEARCH_TIMEOUT_MS = 10_000;
+const WEB_SEARCH_TIMEOUT_MS = 6_500;
 const MAX_WEB_SEARCH_QUERY_LENGTH = 260;
+const MAX_WEB_SEARCH_BODY_CHARS = 1_500_000;
+const WEB_SEARCH_VERSION = 2;
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const WIKIPEDIA_USER_AGENT =
+  'NuvraStudio/1.0 (https://api-nuvra.appwrite.network)';
 
 const ALLOWED_ROLES = new Set(['system', 'user', 'assistant']);
 const ALLOWED_REASONING_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -102,44 +108,79 @@ function stripHtmlTags(input) {
     .trim();
 }
 
-function sanitizeSearchResultUrl(raw) {
-  let clean = String(raw || '').trim();
+function sanitizeSearchResultUrl(raw, depth = 0) {
+  if (depth > 2) return '';
+  let clean = decodeHtmlEntities(String(raw || '')).trim();
   if (!clean) return '';
   if (clean.startsWith('//')) clean = `https:${clean}`;
   else if (clean.startsWith('/l/?')) clean = `https://duckduckgo.com${clean}`;
 
   try {
     const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
     if (
-      (parsed.hostname === 'duckduckgo.com' ||
-        parsed.hostname === 'www.duckduckgo.com' ||
-        parsed.hostname === 'html.duckduckgo.com') &&
+      (host === 'duckduckgo.com' ||
+        host === 'www.duckduckgo.com' ||
+        host === 'html.duckduckgo.com' ||
+        host === 'lite.duckduckgo.com') &&
       parsed.pathname === '/l/'
     ) {
       const uddg = parsed.searchParams.get('uddg');
-      if (uddg) return sanitizeSearchResultUrl(uddg);
+      if (uddg) return sanitizeSearchResultUrl(uddg, depth + 1);
+    }
+    if (
+      (host === 'bing.com' || host === 'www.bing.com') &&
+      parsed.pathname.toLowerCase() === '/news/apiclick.aspx'
+    ) {
+      const target = parsed.searchParams.get('url');
+      if (target) return sanitizeSearchResultUrl(target, depth + 1);
     }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
     if (parsed.username || parsed.password) return '';
-    if (isBlockedHost(parsed.hostname)) return '';
+    if (isBlockedHost(host)) return '';
     return parsed.toString();
   } catch {
     return '';
   }
 }
 
+function getDisplayHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
+function extractTagAttribute(attrs, name) {
+  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i');
+  const m = String(attrs || '').match(re);
+  return m ? decodeHtmlEntities(m[1] ?? m[2] ?? m[3] ?? '') : '';
+}
+
+function isDuckDuckGoChallenge(status, html) {
+  if (status === 202 || status === 403 || status === 429) return true;
+  return /anomaly-modal|anomaly\.js|challenge-form|bots use DuckDuckGo/i.test(
+    String(html || '').slice(0, 8000)
+  );
+}
+
 function parseDuckDuckGoHtmlResults(html, maxResults) {
   const results = [];
   const seen = new Set();
-  const anchorRe =
-    /<a\b[^>]*class=(?:"[^"]*\bresult__a\b[^"]*"|'[^']*\bresult__a\b[^']*')[^>]*href=(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
   const matches = [];
   let match;
   while ((match = anchorRe.exec(html)) !== null) {
+    const attrs = match[1] || '';
+    const className = extractTagAttribute(attrs, 'class');
+    if (!/\bresult__a\b/.test(className)) continue;
+    const href = extractTagAttribute(attrs, 'href');
+    if (!href) continue;
     matches.push({
       index: match.index,
-      href: decodeHtmlEntities(match[1] || match[2] || ''),
-      titleHtml: match[3] || '',
+      href,
+      titleHtml: match[2] || '',
     });
     if (matches.length >= maxResults * 3) break;
   }
@@ -153,24 +194,18 @@ function parseDuckDuckGoHtmlResults(html, maxResults) {
     if (!url || !title || seen.has(url)) continue;
 
     const nextIdx =
-      i + 1 < matches.length ? matches[i + 1].index : current.index + 2400;
-    const slice = html.slice(current.index, Math.min(nextIdx, current.index + 2400));
+      i + 1 < matches.length ? matches[i + 1].index : current.index + 2600;
+    const slice = html.slice(current.index, Math.min(nextIdx, current.index + 2600));
     const snippetMatch = slice.match(
       /class=(?:"[^"]*\bresult__snippet\b[^"]*"|'[^']*\bresult__snippet\b[^']*')[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i
     );
     const snippet = snippetMatch ? stripHtmlTags(snippetMatch[1]) : '';
-    let displayUrl = '';
-    try {
-      displayUrl = new URL(url).hostname.replace(/^www\./i, '');
-    } catch {
-      displayUrl = '';
-    }
     seen.add(url);
     results.push({
       title,
       url,
       snippet: snippet || title,
-      displayUrl,
+      displayUrl: getDisplayHost(url),
       source: 'duckduckgo',
     });
   }
@@ -188,18 +223,12 @@ function parseDuckDuckGoInstantResults(data, maxResults) {
     const cleanTitle = stripHtmlTags(title);
     const cleanSnippet = stripHtmlTags(snippet);
     if (!url || !cleanTitle || !cleanSnippet || seen.has(url)) return;
-    let displayUrl = '';
-    try {
-      displayUrl = new URL(url).hostname.replace(/^www\./i, '');
-    } catch {
-      displayUrl = '';
-    }
     seen.add(url);
     results.push({
       title: cleanTitle,
       url,
       snippet: cleanSnippet,
-      displayUrl,
+      displayUrl: getDisplayHost(url),
       source: 'duckduckgo',
     });
   };
@@ -240,6 +269,139 @@ function parseDuckDuckGoInstantResults(data, maxResults) {
   return results;
 }
 
+function extractXmlTag(block, tagName) {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i');
+  const m = String(block || '').match(re);
+  if (!m) return '';
+  return m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1').trim();
+}
+
+function formatRssDate(rawDate) {
+  const ms = Date.parse(String(rawDate || '').trim());
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function parseBingNewsRssResults(xml, maxResults) {
+  const results = [];
+  const seen = new Set();
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(String(xml || ''))) !== null) {
+    if (results.length >= maxResults) break;
+    const block = match[1];
+    const title = stripHtmlTags(extractXmlTag(block, 'title'));
+    const rawLink = extractXmlTag(block, 'link');
+    const url = sanitizeSearchResultUrl(rawLink);
+    if (!url || !title || seen.has(url)) continue;
+    const snippet = stripHtmlTags(decodeHtmlEntities(extractXmlTag(block, 'description')));
+    const publisher = stripHtmlTags(extractXmlTag(block, 'News:Source'));
+    const publishedAt = formatRssDate(extractXmlTag(block, 'pubDate'));
+    seen.add(url);
+    results.push({
+      title,
+      url,
+      snippet: snippet || (publisher ? `${publisher}: ${title}` : title),
+      displayUrl: publisher || getDisplayHost(url),
+      source: 'bing-news',
+      ...(publishedAt ? { publishedAt } : {}),
+    });
+  }
+  return results;
+}
+
+function parseGoogleNewsRssResults(xml, maxResults) {
+  const results = [];
+  const seen = new Set();
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(String(xml || ''))) !== null) {
+    if (results.length >= maxResults) break;
+    const block = match[1];
+    const title = stripHtmlTags(extractXmlTag(block, 'title'));
+    const url = sanitizeSearchResultUrl(extractXmlTag(block, 'link'));
+    if (!url || !title || seen.has(url)) continue;
+    const publisher = stripHtmlTags(extractXmlTag(block, 'source'));
+    const rawDesc = extractXmlTag(block, 'description');
+    const decodedDesc = stripHtmlTags(decodeHtmlEntities(rawDesc)).slice(0, 320);
+    const publishedAt = formatRssDate(extractXmlTag(block, 'pubDate'));
+    const snippet =
+      decodedDesc && decodedDesc.length > title.length + 12
+        ? decodedDesc
+        : publisher
+        ? `${publisher} — ${title}`
+        : title;
+    seen.add(url);
+    results.push({
+      title,
+      url,
+      snippet,
+      displayUrl: publisher || getDisplayHost(url),
+      source: 'google-news',
+      ...(publishedAt ? { publishedAt } : {}),
+    });
+  }
+  return results;
+}
+
+function parseWikipediaSearchResults(data, lang, maxResults) {
+  if (lang !== 'id' && lang !== 'en') return [];
+  const items = data?.query?.search;
+  if (!Array.isArray(items)) return [];
+  const results = [];
+  const seen = new Set();
+  for (const item of items) {
+    if (results.length >= maxResults) break;
+    const title = typeof item?.title === 'string' ? item.title.trim() : '';
+    if (!title) continue;
+    const slug = encodeURIComponent(title.replace(/ /g, '_'));
+    const url = sanitizeSearchResultUrl(`https://${lang}.wikipedia.org/wiki/${slug}`);
+    if (!url || seen.has(url)) continue;
+    const rawSnippet = stripHtmlTags(typeof item?.snippet === 'string' ? item.snippet : '');
+    const snippet = rawSnippet
+      ? /[.!?…]$/.test(rawSnippet)
+        ? rawSnippet
+        : `${rawSnippet}…`
+      : title;
+    seen.add(url);
+    results.push({
+      title,
+      url,
+      snippet,
+      displayUrl: `${lang}.wikipedia.org`,
+      source: 'wikipedia',
+    });
+  }
+  return results;
+}
+
+function looksIndonesianQuery(query) {
+  return /\b(yang|dan|apa|siapa|kapan|dimana|di\s+mana|bagaimana|kenapa|mengapa|berapa|hari\s+ini|terbaru|terkini|sekarang|kemarin|besok|harga|kurs|cuaca|berita|jadwal|skor|tahun|bulan|minggu|rupiah|emas|jakarta|indonesia|presiden|menteri|gubernur|cara|tolong|cari|cariin|carikan|untuk|dari|dengan|tidak|bisa|adalah|atau|saham|ihsg|gempa)\b/i.test(
+    query
+  );
+}
+
+function looksNewsOrFreshQuery(query) {
+  return /\b(hari\s+ini|terbaru|terkini|sekarang|kemarin|besok|barusan|minggu\s+ini|bulan\s+ini|tahun\s+ini|202[5-9]|203\d|harga|kurs|cuaca|berita|skor|hasil|klasemen|jadwal|rilis|update|gempa|saham|ihsg|emas|btc|bitcoin|usd|idr|trending|viral|latest|today|yesterday|now|current|recent|breaking|news|price|weather|forecast|score|standings|schedule|release|released|stock)\b/i.test(
+    query
+  );
+}
+
+async function readTextBounded(res, maxChars = MAX_WEB_SEARCH_BODY_CHARS) {
+  const lenHeader = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(lenHeader) && lenHeader > maxChars * 2) {
+    try {
+      await res.body?.cancel();
+    } catch {
+      // Ignore cancel error
+    }
+    return '';
+  }
+  const text = await res.text();
+  return text.length > maxChars ? text.slice(0, maxChars) : text;
+}
+
 async function runDuckDuckGoWebSearch(rawQuery, rawMaxResults, log) {
   const query = String(rawQuery || '')
     .replace(/[\x00-\x1f]/g, ' ')
@@ -260,65 +422,191 @@ async function runDuckDuckGoWebSearch(rawQuery, rawMaxResults, log) {
       ? Math.min(8, Math.max(1, Math.floor(rawMaxResults)))
       : 5;
 
-  const merged = [];
-  const seen = new Set();
-  const addItems = (items) => {
-    for (const item of items) {
-      if (merged.length >= maxResults) break;
-      if (!seen.has(item.url)) {
-        seen.add(item.url);
-        merged.push(item);
+  const isId = looksIndonesianQuery(query);
+  const isFresh = looksNewsOrFreshQuery(query);
+  const encoded = encodeURIComponent(query);
+  const primaryWikiLang = isId ? 'id' : 'en';
+
+  // Strictly hardcoded public HTTPS search endpoints (never user-supplied URLs).
+  const fetchDdgHtml = async () => {
+    try {
+      const res = await fetch(
+        `https://html.duckduckgo.com/html/?q=${encoded}&kl=${isId ? 'id-id' : 'wt-wt'}`,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': isId
+              ? 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7'
+              : 'en-US,en;q=0.9,id;q=0.8',
+          },
+          signal: AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS),
+        }
+      );
+      const html = await readTextBounded(res);
+      if (isDuckDuckGoChallenge(res.status, html)) {
+        log(`DuckDuckGo HTML challenged (HTTP ${res.status}); using fallback providers.`);
+        return [];
       }
+      if (!res.ok) return [];
+      return parseDuckDuckGoHtmlResults(html, maxResults);
+    } catch (err) {
+      log(`DuckDuckGo HTML error: ${err?.message || 'request failed'}`);
+      return [];
     }
   };
 
-  // 1. Primary: DuckDuckGo HTML Lite/HTML endpoint (organic web search)
-  try {
-    const htmlUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=wt-wt`;
-    const htmlRes = await fetch(htmlUrl, {
-      method: 'GET',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (compatible; NuvraStudio/1.0; +https://duckduckgo.com)',
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
-      },
-      signal: AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS),
-    });
-    if (htmlRes.ok) {
-      const html = await htmlRes.text();
-      addItems(parseDuckDuckGoHtmlResults(html, maxResults));
-    } else {
-      log(`DuckDuckGo HTML search returned HTTP ${htmlRes.status}`);
+  const fetchBingNews = async () => {
+    try {
+      const res = await fetch(
+        `https://www.bing.com/news/search?q=${encoded}&format=rss&setlang=${isId ? 'id' : 'en'}`,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            Accept: 'application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS),
+        }
+      );
+      if (!res.ok) return [];
+      const xml = await readTextBounded(res);
+      return parseBingNewsRssResults(xml, maxResults);
+    } catch (err) {
+      log(`Bing News RSS error: ${err?.message || 'request failed'}`);
+      return [];
     }
-  } catch (err) {
-    log(`DuckDuckGo HTML search error: ${err?.message || 'request failed'}`);
+  };
+
+  const fetchGoogleNews = async () => {
+    try {
+      const locale = isId
+        ? 'hl=id&gl=ID&ceid=ID:id'
+        : 'hl=en-US&gl=US&ceid=US:en';
+      const res = await fetch(
+        `https://news.google.com/rss/search?q=${encoded}&${locale}`,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            Accept: 'application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS),
+        }
+      );
+      if (!res.ok) return [];
+      const xml = await readTextBounded(res);
+      return parseGoogleNewsRssResults(xml, maxResults);
+    } catch (err) {
+      log(`Google News RSS error: ${err?.message || 'request failed'}`);
+      return [];
+    }
+  };
+
+  const fetchDdgInstant = async () => {
+    try {
+      const res = await fetch(
+        `https://api.duckduckgo.com/?q=${encoded}&format=json&no_html=1&skip_disambig=1`,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(5_000),
+        }
+      );
+      if (res.status !== 200 && res.status !== 202) return [];
+      const { data } = await readUpstreamJsonSafe(res);
+      return parseDuckDuckGoInstantResults(data, Math.min(3, maxResults));
+    } catch {
+      return [];
+    }
+  };
+
+  const fetchWikipedia = async (lang) => {
+    if (lang !== 'id' && lang !== 'en') return [];
+    const base =
+      lang === 'id'
+        ? 'https://id.wikipedia.org/w/api.php'
+        : 'https://en.wikipedia.org/w/api.php';
+    try {
+      const res = await fetch(
+        `${base}?action=query&list=search&srsearch=${encoded}&format=json&utf8=1&srlimit=${Math.min(
+          4,
+          maxResults
+        )}&origin=*`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': WIKIPEDIA_USER_AGENT,
+          },
+          signal: AbortSignal.timeout(5_000),
+        }
+      );
+      if (!res.ok) return [];
+      const { data } = await readUpstreamJsonSafe(res);
+      return parseWikipediaSearchResults(data, lang, Math.min(4, maxResults));
+    } catch {
+      return [];
+    }
+  };
+
+  const [ddgHtml, bingNews, googleNews, ddgInstant, wikiPrimary] = await Promise.all([
+    fetchDdgHtml(),
+    fetchBingNews(),
+    fetchGoogleNews(),
+    fetchDdgInstant(),
+    fetchWikipedia(primaryWikiLang),
+  ]);
+
+  const merged = [];
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  const providersSet = new Set();
+
+  const normalizeTitleKey = (t) =>
+    String(t || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .slice(0, 64);
+
+  const addItems = (items) => {
+    for (const item of items) {
+      if (merged.length >= maxResults) break;
+      const titleKey = normalizeTitleKey(item.title);
+      if (seenUrls.has(item.url) || (titleKey && seenTitles.has(titleKey))) continue;
+      seenUrls.add(item.url);
+      if (titleKey) seenTitles.add(titleKey);
+      if (item.source) providersSet.add(item.source);
+      merged.push(item);
+    }
+  };
+
+  if (isFresh) {
+    addItems(ddgHtml);
+    addItems(bingNews);
+    addItems(googleNews);
+    addItems(ddgInstant);
+    if (merged.length < 2) addItems(wikiPrimary);
+  } else {
+    addItems(ddgHtml);
+    addItems(ddgInstant);
+    addItems(wikiPrimary);
+    addItems(bingNews);
+    addItems(googleNews);
   }
 
-  // 2. Fallback / Supplement: DuckDuckGo Instant Answer JSON API (free, no key)
-  if (merged.length < maxResults) {
-    try {
-      const iaUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
-        query
-      )}&format=json&no_html=1&skip_disambig=1`;
-      const iaRes = await fetch(iaUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(6_000),
-      });
-      if (iaRes.ok) {
-        const { data } = await readUpstreamJsonSafe(iaRes);
-        addItems(parseDuckDuckGoInstantResults(data, maxResults));
-      }
-    } catch {
-      // Ignore secondary fallback error if primary succeeded or fails below
-    }
+  if (merged.length === 0 && primaryWikiLang === 'id') {
+    addItems(await fetchWikipedia('en'));
   }
 
   return {
     ok: true,
     query,
-    provider: 'duckduckgo',
+    provider: providersSet.size === 1 ? [...providersSet][0] : 'multi',
+    providersUsed: [...providersSet],
+    webSearchVersion: WEB_SEARCH_VERSION,
     results: merged.slice(0, maxResults),
   };
 }
@@ -886,7 +1174,8 @@ export default async ({ req, res, log, error }) => {
         supportsVision: true,
         supportsReasoning: true,
         supportsWebSearch: true,
-        webSearchProvider: 'duckduckgo',
+        webSearchProvider: 'multi',
+        webSearchVersion: WEB_SEARCH_VERSION,
         supportsUserKeys: Boolean(getEnv('AUTH_API_URL')) || getEnv('ALLOW_CLIENT_API_KEY').toLowerCase() === 'true',
         supportsStreaming: typeof res.sendStream === 'function',
       },
@@ -895,7 +1184,7 @@ export default async ({ req, res, log, error }) => {
     );
   }
 
-  // 0. Free DuckDuckGo Web Search (does not consume NVIDIA API keys)
+  // 0. Free Multi-Source Web Search (does not consume NVIDIA API keys)
   if (wantsWebSearch) {
     const query = payload?.query ?? req.query?.q ?? req.query?.query ?? '';
     const maxResults = payload?.maxResults ?? Number(req.query?.maxResults || 5);
@@ -907,6 +1196,8 @@ export default async ({ req, res, log, error }) => {
       {
         ok: true,
         provider: searchOut.provider,
+        providersUsed: searchOut.providersUsed,
+        webSearchVersion: searchOut.webSearchVersion,
         query: searchOut.query,
         results: searchOut.results,
       },

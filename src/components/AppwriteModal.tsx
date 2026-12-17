@@ -21,6 +21,7 @@ import {
   validateAppwriteConfig,
 } from '../services/appwriteClient';
 import {
+  normalizeCpanelBaseUrl,
   testCpanelHealth,
   validateCpanelConfig,
 } from '../services/cpanelSyncClient';
@@ -254,13 +255,14 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
     e.preventDefault();
     const cleaned: CpanelSyncConfig = {
       ...draftSync,
-      apiBaseUrl: draftSync.apiBaseUrl.trim(),
+      apiBaseUrl: normalizeCpanelBaseUrl(draftSync.apiBaseUrl),
     };
     const check = validateCpanelConfig(cleaned);
     if (!check.valid) {
       setCpanelError(check.error || 'Enter a valid cPanel API URL.');
       return;
     }
+    setDraftSync(cleaned);
     setCpanelError(null);
     onSaveSyncConfig?.(cleaned);
     onClose();
@@ -269,7 +271,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
   const handleTestCpanel = async () => {
     const cleaned: CpanelSyncConfig = {
       ...draftSync,
-      apiBaseUrl: draftSync.apiBaseUrl.trim(),
+      apiBaseUrl: normalizeCpanelBaseUrl(draftSync.apiBaseUrl),
     };
     const check = validateCpanelConfig(cleaned);
     if (!check.valid) {
@@ -277,6 +279,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
       setCpanelTestResult(null);
       return;
     }
+    setDraftSync(cleaned);
     setCpanelError(null);
     setIsTestingCpanel(true);
     const res = await testCpanelHealth(cleaned);
@@ -912,9 +915,40 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                 />
               </label>
 
+              {draftSync.mode === 'cpanel-api' && getBrowserOrigin() && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3 py-2 text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                      Current Origin (<code className="font-mono">allowed_origins</code>):
+                    </span>{' '}
+                    <code className="font-mono text-zinc-900 dark:text-zinc-100">
+                      {getBrowserOrigin()}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySnippet('origin', getBrowserOrigin())}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    {copiedCode === 'origin' ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-500" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy origin</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {cpanelTestResult && (
                 <div
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  role={cpanelTestResult.ok ? 'status' : 'alert'}
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed [overflow-wrap:anywhere] ${
                     cpanelTestResult.ok
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
                       : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'

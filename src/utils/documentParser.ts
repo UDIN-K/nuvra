@@ -2,13 +2,14 @@ import {
   isSupportedDocumentFile,
   matrixToMarkdownTable,
   MAX_DOCUMENT_FILE_BYTES,
+  MAX_UPLOAD_LABEL,
   truncateExtractedText,
   type DocumentFormat,
 } from './documentHelpers';
 
 const MAX_PDF_PAGES = 100;
 const MAX_XLSX_SHEETS = 20;
-const MAX_XML_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB zip-bomb guard
+const MAX_XML_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB zip-bomb guard per XML entry
 
 export interface ExtractDocumentOptions {
   enableOcr?: boolean;
@@ -38,7 +39,7 @@ export async function extractDocumentAttachment(
     throw new Error(`Unsupported document format: ${file.name}`);
   }
   if (file.size > MAX_DOCUMENT_FILE_BYTES) {
-    throw new Error(`${file.name} exceeds the 10 MB document size limit.`);
+    throw new Error(`${file.name} exceeds the ${MAX_UPLOAD_LABEL} file size limit.`);
   }
 
   let rawText = '';
