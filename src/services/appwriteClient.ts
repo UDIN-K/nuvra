@@ -2,6 +2,7 @@ import { AI_MODES, EFFORT_LEVELS, NVIDIA_MODELS, RESPONSE_STYLES } from '../data
 import type {
   AiModeId,
   AppwriteConfig,
+  AuthSession,
   ChatMessage,
   EffortLevel,
   HermesSkill,
@@ -118,9 +119,45 @@ export function formatAppwriteFetchError(
   return raw || 'Network error reaching Appwrite.';
 }
 
+const SAFE_CLIENT_API_KEY_RE = /^[\x21-\x7e]{8,512}$/;
+
+function sanitizeClientApiKeys(rawKeys?: string[]): string[] {
+  if (!Array.isArray(rawKeys) || rawKeys.length === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawKeys) {
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (!SAFE_CLIENT_API_KEY_RE.test(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 export interface UserAuthHeadersInput {
   authToken?: string;
   clientApiKeys?: string[];
+}
+
+/**
+ * Builds proxy auth headers for the current session:
+ * - cpanel-api sessions forward their Bearer token (never a local-fallback token) so the
+ *   Appwrite proxy resolves encrypted user keys server-to-server as priority #1.
+ * - local-fallback sessions omit Authorization (avoiding spurious 401s against AUTH_API_URL)
+ *   and forward their active local keys via X-Upstream-Api-Key so user keys beat the default.
+ */
+export function buildProxyUserAuth(
+  session: AuthSession | null,
+  localActiveKeys: string[] = []
+): UserAuthHeadersInput | undefined {
+  if (!session) return undefined;
+  if (session.source === 'cpanel-api') {
+    const token = session.token?.trim();
+    return token ? { authToken: token } : undefined;
+  }
+  const cleanKeys = sanitizeClientApiKeys(localActiveKeys);
+  return cleanKeys.length > 0 ? { clientApiKeys: cleanKeys } : undefined;
 }
 
 function getUserAuthHeaders(auth?: UserAuthHeadersInput): Record<string, string> {
@@ -129,14 +166,9 @@ function getUserAuthHeaders(auth?: UserAuthHeadersInput): Record<string, string>
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  if (Array.isArray(auth?.clientApiKeys) && auth.clientApiKeys.length > 0) {
-    const clean = auth.clientApiKeys
-      .map((k) => k.trim())
-      .filter(Boolean)
-      .slice(0, 10);
-    if (clean.length > 0) {
-      headers['X-Upstream-Api-Key'] = clean.join(',');
-    }
+  const clean = sanitizeClientApiKeys(auth?.clientApiKeys);
+  if (clean.length > 0) {
+    headers['X-Upstream-Api-Key'] = clean.join(',');
   }
   return headers;
 }
@@ -400,10 +432,69 @@ export interface StreamHandlers {
   signal?: AbortSignal;
 }
 
-export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
+export interface ProxyKeyRoutingInfo {
+  priority: string[];
+  authApiConfigured: boolean;
+  allowClientKey: boolean;
+  requireUserKey: boolean;
+  hasDefaultKey?: boolean;
+}
+
+export interface TestAppwriteConnectionResult {
   ok: boolean;
   message: string;
-}> {
+  supportsUserKeys?: boolean;
+  keyRouting?: ProxyKeyRoutingInfo;
+}
+
+function parseProxyHealthRouting(data: unknown): {
+  supportsUserKeys?: boolean;
+  keyRouting?: ProxyKeyRoutingInfo;
+} {
+  if (!data || typeof data !== 'object') return {};
+  const obj = data as Record<string, unknown>;
+  const supportsUserKeys =
+    typeof obj.supportsUserKeys === 'boolean' ? obj.supportsUserKeys : undefined;
+  let keyRouting: ProxyKeyRoutingInfo | undefined;
+  if (obj.keyRouting && typeof obj.keyRouting === 'object') {
+    const kr = obj.keyRouting as Record<string, unknown>;
+    if (
+      typeof kr.authApiConfigured === 'boolean' &&
+      typeof kr.allowClientKey === 'boolean' &&
+      typeof kr.requireUserKey === 'boolean'
+    ) {
+      keyRouting = {
+        priority: Array.isArray(kr.priority)
+          ? kr.priority.filter((item): item is string => typeof item === 'string')
+          : [],
+        authApiConfigured: kr.authApiConfigured,
+        allowClientKey: kr.allowClientKey,
+        requireUserKey: kr.requireUserKey,
+        hasDefaultKey: typeof kr.hasDefaultKey === 'boolean' ? kr.hasDefaultKey : undefined,
+      };
+    }
+  }
+  return { supportsUserKeys, keyRouting };
+}
+
+function formatRoutingSummarySuffix(
+  supportsUserKeys?: boolean,
+  keyRouting?: ProxyKeyRoutingInfo
+): string {
+  if (supportsUserKeys === false) {
+    return ' User API key routing is currently off on this deployed function — set AUTH_API_URL or redeploy via Deploy ZIP Builder so user keys take priority over the default key.';
+  }
+  if (supportsUserKeys === true) {
+    return keyRouting?.requireUserKey
+      ? ' User API keys are active and required (default server fallback disabled).'
+      : ' User API keys are prioritized before the default server key.';
+  }
+  return '';
+}
+
+export async function testAppwriteConnection(
+  config: AppwriteConfig
+): Promise<TestAppwriteConnectionResult> {
   const validation = validateAppwriteConfig(config);
   if (!validation.valid) {
     const firstError = Object.values(validation.errors)[0] || 'Invalid configuration.';
@@ -428,7 +519,17 @@ export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
           message: errData?.error || `Endpoint responded with HTTP ${res.status}.`,
         };
       }
-      return { ok: true, message: `Connected cleanly to Appwrite Function (HTTP ${res.status}).` };
+      const healthData = await res.json().catch(() => null);
+      const { supportsUserKeys, keyRouting } = parseProxyHealthRouting(healthData);
+      return {
+        ok: true,
+        message: `Connected cleanly to Appwrite Function (HTTP ${res.status}).${formatRoutingSummarySuffix(
+          supportsUserKeys,
+          keyRouting
+        )}`,
+        supportsUserKeys,
+        keyRouting,
+      };
     }
 
     const base = config.endpoint.trim().replace(/\/+$/, '');
@@ -478,7 +579,25 @@ export async function testAppwriteConnection(config: AppwriteConfig): Promise<{
       return { ok: false, message: innerMsg };
     }
 
-    return { ok: true, message: 'Appwrite Execution API reachable and Project/Function accepted.' };
+    let parsedHealth: unknown = null;
+    if (typeof execData?.responseBody === 'string' && execData.responseBody.trim()) {
+      try {
+        parsedHealth = JSON.parse(execData.responseBody);
+      } catch {
+        parsedHealth = null;
+      }
+    }
+    const { supportsUserKeys, keyRouting } = parseProxyHealthRouting(parsedHealth);
+
+    return {
+      ok: true,
+      message: `Appwrite Execution API reachable and Project/Function accepted.${formatRoutingSummarySuffix(
+        supportsUserKeys,
+        keyRouting
+      )}`,
+      supportsUserKeys,
+      keyRouting,
+    };
   } catch (err) {
     const targetUrl =
       config.mode === 'function-url' ? config.functionUrl.trim() : config.endpoint.trim();

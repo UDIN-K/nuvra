@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   StreamCompletionError,
   buildNvidiaPayload,
+  buildProxyUserAuth,
   extractCompletionFromJson,
   formatAppwriteFetchError,
   parseNvidiaModelsResponse,
@@ -10,9 +11,10 @@ import {
   prepareAppwriteRequest,
   readSseCompletionStream,
   resolveEffectiveInferenceConfig,
+  testAppwriteConnection,
   validateAppwriteConfig,
 } from './appwriteClient';
-import type { AppwriteConfig, ChatMessage } from '../types/chat';
+import type { AppwriteConfig, AuthSession, ChatMessage } from '../types/chat';
 
 test('validateAppwriteConfig enforces required fields per mode', () => {
   const invalidUrl: AppwriteConfig = {
@@ -555,6 +557,152 @@ test('readSseCompletionStream returns finishReason when stream hits length limit
   assert.equal(res.content, 'Cut off mid sentence');
   assert.equal(res.finishReason, 'length');
 });
+
+test('buildProxyUserAuth separates cpanel-api Bearer tokens from local-fallback keys and sanitizes input', () => {
+  assert.equal(buildProxyUserAuth(null, ['nvapi-unused-1111']), undefined);
+
+  const baseUser: AuthSession['user'] = {
+    id: 'u-1',
+    name: 'Nuvra User',
+    email: 'user@example.com',
+    role: 'user',
+    avatarColor: '#10b981',
+    createdAt: 1,
+  };
+
+  const cpanelSession: AuthSession = {
+    token: '  cpanel-jwt-token  ',
+    source: 'cpanel-api',
+    user: baseUser,
+  };
+  assert.deepEqual(
+    buildProxyUserAuth(cpanelSession, ['nvapi-local-ignored']),
+    { authToken: 'cpanel-jwt-token' }
+  );
+
+  const localSession: AuthSession = {
+    token: 'local_secret_never_send',
+    source: 'local-fallback',
+    user: baseUser,
+  };
+  const localAuth = buildProxyUserAuth(localSession, [
+    '  nvapi-active-1111  ',
+    'short',
+    'nvapi-active-1111',
+    'bad\r\nheader-key',
+    'has space key',
+    'nvapi-active-2222',
+  ]);
+  assert.deepEqual(localAuth, {
+    clientApiKeys: ['nvapi-active-1111', 'nvapi-active-2222'],
+  });
+  assert.equal('authToken' in localAuth, false);
+
+  assert.equal(buildProxyUserAuth(localSession, ['short', '']), undefined);
+
+  const payload = buildNvidiaPayload(
+    [{ id: '1', role: 'user', content: 'Hi', createdAt: 1 }],
+    '',
+    'meta/llama-3.3-70b-instruct',
+    0.5,
+    512,
+    true
+  );
+  const req = prepareAppwriteRequest(
+    {
+      mode: 'function-url',
+      functionUrl: 'https://demo.appwrite.global/',
+      endpoint: '',
+      projectId: '',
+      functionId: '',
+    },
+    payload,
+    undefined,
+    localAuth
+  );
+  const headers = req.init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, undefined);
+  assert.equal(headers['X-Upstream-Api-Key'], 'nvapi-active-1111,nvapi-active-2222');
+});
+
+test('testAppwriteConnection parses proxy keyRouting health metadata across modes', async () => {
+  const prevFetch = globalThis.fetch;
+  const fnCfg: AppwriteConfig = {
+    mode: 'function-url',
+    functionUrl: 'https://demo.appwrite.global/',
+    endpoint: '',
+    projectId: '',
+    functionId: '',
+  };
+
+  try {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ ok: true, supportsUserKeys: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const offRes = await testAppwriteConnection(fnCfg);
+    assert.equal(offRes.ok, true);
+    assert.equal(offRes.supportsUserKeys, false);
+    assert.match(offRes.message, /AUTH_API_URL/);
+    assert.match(offRes.message, /Deploy ZIP Builder/);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          supportsUserKeys: true,
+          keyRouting: {
+            priority: ['user-login', 'client-header', 'server-default'],
+            authApiConfigured: true,
+            allowClientKey: true,
+            requireUserKey: false,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const activeRes = await testAppwriteConnection(fnCfg);
+    assert.equal(activeRes.ok, true);
+    assert.equal(activeRes.supportsUserKeys, true);
+    assert.deepEqual(activeRes.keyRouting?.priority, [
+      'user-login',
+      'client-header',
+      'server-default',
+    ]);
+    assert.match(activeRes.message, /prioritized before the default/i);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          responseStatusCode: 200,
+          responseBody: JSON.stringify({
+            ok: true,
+            supportsUserKeys: true,
+            keyRouting: {
+              priority: ['user-login'],
+              authApiConfigured: true,
+              allowClientKey: false,
+              requireUserKey: true,
+            },
+          }),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const sdkRes = await testAppwriteConnection({
+      mode: 'appwrite-sdk',
+      functionUrl: '',
+      endpoint: 'https://cloud.appwrite.io/v1',
+      projectId: 'p1',
+      functionId: 'f1',
+    });
+    assert.equal(sdkRes.ok, true);
+    assert.equal(sdkRes.keyRouting?.requireUserKey, true);
+    assert.match(sdkRes.message, /required/i);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
 
 
 

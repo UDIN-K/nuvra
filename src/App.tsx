@@ -32,6 +32,7 @@ import { SkillLibraryModal } from './components/SkillLibraryModal';
 import { HERMES_MARKETPLACE_SKILLS } from './data/hermesSkills';
 import { AI_MODES, EFFORT_LEVELS, STARTER_PROMPTS } from './data/models';
 import {
+  buildProxyUserAuth,
   StreamCompletionError,
   fetchAvailableModels,
   runChatCompletion,
@@ -191,14 +192,12 @@ export default function App() {
 
   const userAuthForProxy = useMemo(() => {
     void localKeysVersion;
-    if (!authSession) return undefined;
-    return {
-      authToken: authSession.token,
-      clientApiKeys:
-        authSession.source === 'local-fallback'
-          ? getLocalActiveApiKeys(authSession)
-          : undefined,
-    };
+    return buildProxyUserAuth(
+      authSession,
+      authSession?.source === 'local-fallback'
+        ? getLocalActiveApiKeys(authSession)
+        : []
+    );
   }, [authSession, localKeysVersion]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -2521,6 +2520,11 @@ export default function App() {
         onImportBackup={handleImportWorkspaceBackup}
         onSignOut={handleSignOut}
         onApiKeysChanged={() => setLocalKeysVersion((v) => v + 1)}
+        appwriteConfig={appwriteConfig}
+        onOpenConnectionSettings={() => {
+          setAccountModalOpen(false);
+          setAppwriteModalOpen(true);
+        }}
         onClose={() => setAccountModalOpen(false)}
       />
 

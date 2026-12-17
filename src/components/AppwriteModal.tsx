@@ -74,7 +74,7 @@ function createInitialBundleOptions(
     proxySecret: config.proxySecret || '',
     authApiUrl: defaultAuthApiUrl || '',
     authBridgeSecret: '',
-    allowClientApiKey: !defaultAuthApiUrl,
+    allowClientApiKey: true,
     requireUserApiKey: false,
     timeoutMs: 90000,
     allowLocalUpstream: false,
@@ -420,14 +420,14 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'connection'}
             onClick={() => setActiveTab('connection')}
-            className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'connection'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -440,7 +440,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'cpanel'}
             onClick={() => setActiveTab('cpanel')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'cpanel'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -467,7 +467,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
               }));
               setActiveTab('bundle-zip');
             }}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'bundle-zip'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -481,7 +481,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'function-code'}
             onClick={() => setActiveTab('function-code')}
-            className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
               activeTab === 'function-code'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -1334,8 +1334,13 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
 
               {/* Per-User Login Key Lookup */}
               <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  Per-User Key Lookup (From Logged-In Account)
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Per-User Key Lookup &amp; Priority Routing
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    Priority: 1) Logged-in account keys → 2) Local-account key header (if enabled) → 3) Default server key fallback.
+                  </p>
                 </div>
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                   <div>
@@ -1400,7 +1405,7 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
                       }
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="Matches cPanel config.php bridge_secret"
+                      placeholder="cPanel config.php bridge_secret"
                       className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                     />
                   </div>

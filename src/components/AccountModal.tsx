@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   Cloud,
@@ -19,6 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  testAppwriteConnection,
+  type ProxyKeyRoutingInfo,
+} from '../services/appwriteClient';
+import {
   addUserApiKeys,
   AVATAR_COLORS,
   changeUserPassword,
@@ -36,6 +41,7 @@ import {
   validatePasswordChangeInput,
 } from '../services/cpanelSyncClient';
 import type {
+  AppwriteConfig,
   AuthSession,
   CpanelSyncConfig,
   SyncStateStatus,
@@ -66,6 +72,8 @@ interface AccountModalProps {
   onImportBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
   onSignOut: () => Promise<void>;
   onApiKeysChanged?: () => void;
+  appwriteConfig?: AppwriteConfig;
+  onOpenConnectionSettings?: () => void;
   onClose: () => void;
 }
 
@@ -83,6 +91,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onImportBackup,
   onSignOut,
   onApiKeysChanged,
+  appwriteConfig,
+  onOpenConnectionSettings,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'sync' | 'developer'>(
@@ -138,6 +148,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [proxyRoutingCheck, setProxyRoutingCheck] = useState<{
+    supportsUserKeys?: boolean;
+    keyRouting?: ProxyKeyRoutingInfo;
+  } | null>(null);
 
   useEffect(() => {
     if (isOpen && session) {
@@ -155,6 +169,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setSingleKeyValue('');
       setShowSingleKey(false);
       setBulkKeysText('');
+      setProxyRoutingCheck(null);
 
       setIsLoadingKeys(true);
       listUserApiKeys(syncConfig, session)
@@ -168,6 +183,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         .finally(() => setIsLoadingKeys(false));
     }
   }, [isOpen, session, syncConfig]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'developer' || !appwriteConfig) return;
+    let cancelled = false;
+    testAppwriteConnection(appwriteConfig).then((res) => {
+      if (cancelled || !res.ok) return;
+      if (res.supportsUserKeys !== undefined || res.keyRouting) {
+        setProxyRoutingCheck({
+          supportsUserKeys: res.supportsUserKeys,
+          keyRouting: res.keyRouting,
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, appwriteConfig]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -426,9 +458,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </h2>
               <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
                 {session.user.email} ·{' '}
-                {syncConfig.mode === 'cpanel-api'
+                {session.source === 'cpanel-api'
                   ? 'Cloud synced'
-                  : 'Personal account'}
+                  : 'Local account'}
               </p>
             </div>
           </div>
@@ -973,14 +1005,54 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
                 {session.source === 'cpanel-api' ? (
                   <span>
-                    Optional: add your own NVIDIA API keys for automatic rotation and failover across your personal key pool.
+                    <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      Priority routing:
+                    </strong>{' '}
+                    your active account keys (Primary first) are always used before the default server key, with automatic failover on 401/403/429.
                   </span>
                 ) : (
                   <span>
-                    Optional for power users: add your own NVIDIA API keys to use instead of the shared default service. Stored locally in this browser.
+                    <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      Priority routing:
+                    </strong>{' '}
+                    your active local keys (Primary first) are always used before the default server key, with automatic failover on 401/403/429. Stored locally in this browser.
                   </span>
                 )}
               </div>
+
+              {apiKeys.some((k) => k.isActive) &&
+                proxyRoutingCheck &&
+                (proxyRoutingCheck.supportsUserKeys === false ||
+                  (session.source === 'cpanel-api' &&
+                    proxyRoutingCheck.keyRouting?.authApiConfigured === false) ||
+                  (session.source === 'local-fallback' &&
+                    proxyRoutingCheck.keyRouting?.allowClientKey === false)) && (
+                  <div
+                    role="note"
+                    className="flex flex-wrap items-start justify-between gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/75 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-400/20 dark:bg-amber-950/30 dark:text-amber-200"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <AlertTriangle
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {session.source === 'cpanel-api'
+                          ? 'Your deployed Appwrite proxy does not have AUTH_API_URL enabled yet, so requests still fall back to the default server key. Set AUTH_API_URL and redeploy the function.'
+                          : 'Your deployed Appwrite proxy currently ignores client-supplied keys (ALLOW_CLIENT_API_KEY is off). Redeploy the updated function or enable ALLOW_CLIENT_API_KEY=true.'}
+                      </span>
+                    </div>
+                    {onOpenConnectionSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenConnectionSettings}
+                        className="shrink-0 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-100/60 dark:border-amber-400/30 dark:bg-amber-950/50 dark:text-amber-100 dark:hover:bg-amber-900/50"
+                      >
+                        Connection settings
+                      </button>
+                    )}
+                  </div>
+                )}
 
               {/* Add Single or Bulk Keys */}
               <form
@@ -1159,7 +1231,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {apiKeys.map((item, idx) => (
+                    {apiKeys.map((item, idx) => {
+                      const firstActiveKeyId = apiKeys.find((k) => k.isActive)?.id;
+                      const isEffectivePrimary = item.isActive && item.id === firstActiveKeyId;
+                      return (
                       <div
                         key={item.id}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/70"
@@ -1169,7 +1244,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
                               {item.label}
                             </span>
-                            {idx === 0 && item.isActive && (
+                            {isEffectivePrimary && (
                               <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                                 Primary
                               </span>
@@ -1186,7 +1261,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {idx > 0 && (
+                          {idx > 0 && !isEffectivePrimary && (
                             <button
                               type="button"
                               onClick={() => handleMakeKeyPrimary(item)}
@@ -1214,7 +1289,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

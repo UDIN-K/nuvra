@@ -1,7 +1,11 @@
 // Appwrite Function (Node.js 18+) — NVIDIA NIM / OpenAI-Compatible AI Proxy
 // Environment Variables in Appwrite Console:
-//   NVIDIA_API_KEY       = nvapi-xxxxxxxxxxxxxxxx (Required unless UPSTREAM_API_KEY is set)
+//   NVIDIA_API_KEY       = nvapi-xxxxxxxxxxxxxxxx (Default server key; used only when user has no key or after user keys fail over)
 //   UPSTREAM_API_KEY     = optional alternative upstream API key (fallback to NVIDIA_API_KEY)
+//   AUTH_API_URL         = optional https://api.yourdomain.com (cPanel/auth backend for per-user encrypted API keys — priority #1)
+//   AUTH_BRIDGE_SECRET   = optional shared secret sent as X-Bridge-Secret to AUTH_API_URL/auth/api-keys/resolve
+//   ALLOW_CLIENT_API_KEY = optional "true"|"false" (default: "true") — accept X-Upstream-Api-Key header as priority #2
+//   REQUIRE_USER_API_KEY = optional "true"|"false" (default: "false") — disable default server key fallback completely
 //   UPSTREAM_BASE_URL    = optional https://.../v1 endpoint (default: https://integrate.api.nvidia.com/v1)
 //   UPSTREAM_TIMEOUT_MS  = optional upstream idle/first-byte timeout in ms, clamped 5000..600000 (default: 90000)
 //   ALLOWED_ORIGIN       = https://yourdomain.com (Comma-separated origins; avoid * in production)
@@ -729,34 +733,90 @@ function resolveAuthApiUrl() {
   return resolveSafeHttpUrl(raw, allowLocal, 'AUTH_API_URL');
 }
 
+const SAFE_API_KEY_RE = /^[\x21-\x7e]{8,512}$/;
+const ROTATABLE_UPSTREAM_STATUSES = new Set([401, 403, 429]);
+
+function isAllowClientApiKeyEnabled() {
+  const raw = getEnv('ALLOW_CLIENT_API_KEY').toLowerCase();
+  if (!raw) return true;
+  return raw === 'true' || raw === '1' || raw === 'yes';
+}
+
+function normalizeApiKeyList(values, limit = 10) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(values)) return out;
+  for (const raw of values) {
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (!SAFE_API_KEY_RE.test(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function parseClientSuppliedKeys(rawHeader) {
   const clean = String(rawHeader || '').trim();
   if (!clean) return [];
   if (clean.startsWith('[')) {
     try {
       const arr = JSON.parse(clean);
-      if (Array.isArray(arr)) {
-        return arr
-          .map((item) => (typeof item === 'string' ? item.trim() : ''))
-          .filter((k) => k.length >= 8 && k.length <= 512 && !/\s/.test(k))
-          .slice(0, 10);
-      }
+      return Array.isArray(arr) ? normalizeApiKeyList(arr, 10) : [];
     } catch {
       return [];
     }
   }
-  return clean
-    .split(',')
-    .map((k) => k.trim())
-    .filter((k) => k.length >= 8 && k.length <= 512 && !/\s/.test(k))
-    .slice(0, 10);
+  return normalizeApiKeyList(clean.split(','), 10);
 }
 
-const ROTATABLE_UPSTREAM_STATUSES = new Set([401, 403, 429]);
+/**
+ * Builds a deduplicated, strictly ordered upstream API key pool:
+ *   1. Authenticated user's saved account keys (user-login)
+ *   2. Caller-supplied X-Upstream-Api-Key header keys (client-header, when enabled)
+ *   3. Server default key (server-default / server-fallback, unless REQUIRE_USER_API_KEY is true)
+ */
+function buildPrioritizedKeyPool({
+  userKeys = [],
+  clientKeys = [],
+  serverKey = '',
+  allowClientKey = true,
+  requireUserKey = false,
+  hadUserLookup = false,
+} = {}) {
+  const entries = [];
+  const seen = new Set();
+  const pushUnique = (rawKey, source) => {
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!SAFE_API_KEY_RE.test(key) || seen.has(key)) return;
+    seen.add(key);
+    entries.push({ key, source });
+  };
+
+  for (const key of normalizeApiKeyList(userKeys, 10)) {
+    pushUnique(key, 'user-login');
+  }
+
+  if (allowClientKey) {
+    for (const key of normalizeApiKeyList(clientKeys, 10)) {
+      pushUnique(key, 'client-header');
+    }
+  }
+
+  const cleanServerKey = typeof serverKey === 'string' ? serverKey.trim() : '';
+  if (!requireUserKey && cleanServerKey && !seen.has(cleanServerKey)) {
+    entries.push({
+      key: cleanServerKey,
+      source: entries.length > 0 || hadUserLookup ? 'server-fallback' : 'server-default',
+    });
+  }
+
+  return entries;
+}
 
 async function resolveUpstreamKeyPool(req, log) {
   const serverKey = getEnv('UPSTREAM_API_KEY') || getEnv('NVIDIA_API_KEY');
-  const allowClientKey = getEnv('ALLOW_CLIENT_API_KEY').toLowerCase() === 'true';
+  const allowClientKey = isAllowClientApiKeyEnabled();
   const requireUserKey = getEnv('REQUIRE_USER_API_KEY').toLowerCase() === 'true';
   const authApi = resolveAuthApiUrl();
   if (!authApi.ok) {
@@ -765,8 +825,17 @@ async function resolveUpstreamKeyPool(req, log) {
 
   const authHeader = getHeader(req.headers, 'authorization').trim();
   const hasBearer = /^Bearer\s+\S+/i.test(authHeader);
+  const clientKeys = allowClientKey
+    ? parseClientSuppliedKeys(getHeader(req.headers, 'x-upstream-api-key'))
+    : [];
+
+  let userKeys = [];
+  let hadUserLookup = false;
+  let lookupFailed = false;
+  let lookupError = '';
 
   if (authApi.baseUrl && hasBearer) {
+    hadUserLookup = true;
     const bridgeSecret = getEnv('AUTH_BRIDGE_SECRET');
     try {
       const res = await fetch(`${authApi.baseUrl}/auth/api-keys/resolve`, {
@@ -790,72 +859,71 @@ async function resolveUpstreamKeyPool(req, log) {
       }
       if (!res.ok) {
         log(`AUTH_API_URL key lookup returned HTTP ${res.status}`);
-        if (serverKey && !requireUserKey) {
-          return { ok: true, keys: [serverKey], source: 'server-fallback' };
-        }
-        return {
-          ok: false,
-          status: 502,
-          error: 'Could not retrieve your saved API keys from login backend.',
-        };
+        lookupFailed = true;
+        lookupError = 'Could not retrieve your saved API keys from login backend.';
+      } else {
+        userKeys = Array.isArray(data?.keys)
+          ? data.keys
+              .map((entry) =>
+                typeof entry === 'string'
+                  ? entry.trim()
+                  : typeof entry?.apiKey === 'string'
+                  ? entry.apiKey.trim()
+                  : ''
+              )
+              .filter(Boolean)
+          : [];
       }
-
-      const userKeys = Array.isArray(data?.keys)
-        ? data.keys
-            .map((entry) =>
-              typeof entry === 'string'
-                ? entry.trim()
-                : typeof entry?.apiKey === 'string'
-                ? entry.apiKey.trim()
-                : ''
-            )
-            .filter(Boolean)
-        : [];
-
-      if (userKeys.length > 0) {
-        return { ok: true, keys: userKeys.slice(0, 10), source: 'user-login' };
-      }
-      if (serverKey && !requireUserKey) {
-        return { ok: true, keys: [serverKey], source: 'server-fallback' };
-      }
-      return {
-        ok: false,
-        status: 400,
-        error:
-          'No active NVIDIA API key found for your logged-in account. Add at least one key in Account -> API Keys.',
-      };
     } catch {
-      if (serverKey && !requireUserKey) {
-        return { ok: true, keys: [serverKey], source: 'server-fallback' };
-      }
-      return {
-        ok: false,
-        status: 502,
-        error: 'Failed to contact login backend for user API keys.',
-      };
+      lookupFailed = true;
+      lookupError = 'Failed to contact login backend for user API keys.';
     }
   }
 
-  if (allowClientKey) {
-    const clientKeys = parseClientSuppliedKeys(getHeader(req.headers, 'x-upstream-api-key'));
-    if (clientKeys.length > 0) {
-      return { ok: true, keys: clientKeys, source: 'client-header' };
-    }
+  const entries = buildPrioritizedKeyPool({
+    userKeys,
+    clientKeys,
+    serverKey,
+    allowClientKey,
+    requireUserKey,
+    hadUserLookup,
+  });
+
+  if (entries.length > 0) {
+    return {
+      ok: true,
+      entries,
+      keys: entries.map((entry) => entry.key),
+      source: entries[0].source,
+    };
   }
 
-  if (serverKey && !requireUserKey) {
-    return { ok: true, keys: [serverKey], source: 'server-default' };
+  if (lookupFailed) {
+    return {
+      ok: false,
+      status: 502,
+      error: lookupError,
+    };
+  }
+
+  if (hadUserLookup) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        'No active NVIDIA API key found for your logged-in account. Add at least one key in Account -> Developer.',
+    };
   }
 
   if (requireUserKey || authApi.baseUrl) {
     return {
       ok: false,
       status: 401,
-      error: 'Sign in and add an NVIDIA API key in Account -> API Keys to continue.',
+      error: 'Sign in and add an NVIDIA API key in Account -> Developer to continue.',
     };
   }
 
-  return { ok: true, keys: [], source: 'none' };
+  return { ok: true, entries: [], keys: [], source: 'none' };
 }
 
 function resolveChatTimeoutMs() {
@@ -902,6 +970,7 @@ function resolveCorsHeaders(req) {
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Authorization, X-Appwrite-Project, X-Proxy-Secret, X-Upstream-Api-Key',
+    'Access-Control-Expose-Headers': 'X-Api-Key-Source',
     Vary: 'Origin',
   };
 }
@@ -1166,6 +1235,10 @@ export default async ({ req, res, log, error }) => {
     req.query?.action === 'web-search' || payload?.action === 'web-search';
 
   if (req.method === 'GET' && !wantsModels && !wantsWebSearch) {
+    const authApiConfigured = Boolean(getEnv('AUTH_API_URL'));
+    const allowClientKey = isAllowClientApiKeyEnabled();
+    const requireUserKey = getEnv('REQUIRE_USER_API_KEY').toLowerCase() === 'true';
+    const hasDefaultKey = Boolean(getEnv('UPSTREAM_API_KEY') || getEnv('NVIDIA_API_KEY'));
     return res.json(
       {
         ok: true,
@@ -1176,7 +1249,18 @@ export default async ({ req, res, log, error }) => {
         supportsWebSearch: true,
         webSearchProvider: 'multi',
         webSearchVersion: WEB_SEARCH_VERSION,
-        supportsUserKeys: Boolean(getEnv('AUTH_API_URL')) || getEnv('ALLOW_CLIENT_API_KEY').toLowerCase() === 'true',
+        supportsUserKeys: authApiConfigured || allowClientKey,
+        keyRouting: {
+          priority: [
+            ...(authApiConfigured ? ['user-login'] : []),
+            ...(allowClientKey ? ['client-header'] : []),
+            ...(!requireUserKey ? ['server-default'] : []),
+          ],
+          authApiConfigured,
+          allowClientKey,
+          requireUserKey,
+          hasDefaultKey,
+        },
         supportsStreaming: typeof res.sendStream === 'function',
       },
       200,
@@ -1223,29 +1307,32 @@ export default async ({ req, res, log, error }) => {
     );
   }
 
-  const keyPool = keyPoolResult.keys;
-  if (keyPool.length === 0 && !(isCustomUpstream && allowLocal)) {
+  const keyEntries = Array.isArray(keyPoolResult.entries)
+    ? keyPoolResult.entries
+    : keyPoolResult.keys.map((key) => ({ key, source: keyPoolResult.source || 'server-default' }));
+  if (keyEntries.length === 0 && !(isCustomUpstream && allowLocal)) {
     error('Missing NVIDIA_API_KEY / user API key');
     return res.json(
       {
         error:
-          'No API key configured. Sign in and add your NVIDIA API key in Account -> API Keys, or set NVIDIA_API_KEY in Appwrite.',
+          'No API key configured. Sign in and add your NVIDIA API key in Account -> Developer, or set NVIDIA_API_KEY in Appwrite.',
       },
       400,
       corsHeaders
     );
   }
 
-  const effectiveKeys = keyPool.length > 0 ? keyPool : [''];
+  const effectiveEntries =
+    keyEntries.length > 0 ? keyEntries : [{ key: '', source: 'none' }];
 
-  // 1. Live upstream model catalog (rotates across user's key pool on 401/403/429)
+  // 1. Live upstream model catalog (user keys first, then server fallback on 401/403/429)
   if (wantsModels) {
     try {
       let lastStatus = 502;
       let lastErr = 'Failed to fetch models from upstream.';
-      for (let i = 0; i < effectiveKeys.length; i += 1) {
-        const key = effectiveKeys[i];
-        const authHeaders = key ? { Authorization: `Bearer ${key}` } : {};
+      for (let i = 0; i < effectiveEntries.length; i += 1) {
+        const entry = effectiveEntries[i];
+        const authHeaders = entry.key ? { Authorization: `Bearer ${entry.key}` } : {};
         const modelsRes = await fetch(`${upstream.baseUrl}/models`, {
           method: 'GET',
           headers: {
@@ -1264,9 +1351,11 @@ export default async ({ req, res, log, error }) => {
           );
           if (
             ROTATABLE_UPSTREAM_STATUSES.has(modelsRes.status) &&
-            i + 1 < effectiveKeys.length
+            i + 1 < effectiveEntries.length
           ) {
-            log(`Models key #${i + 1} returned HTTP ${modelsRes.status}; rotating to next key.`);
+            log(
+              `Models key #${i + 1} (${entry.source}) returned HTTP ${modelsRes.status}; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+            );
             continue;
           }
           return res.json({ error: lastErr }, modelsRes.status, corsHeaders);
@@ -1278,7 +1367,10 @@ export default async ({ req, res, log, error }) => {
             corsHeaders
           );
         }
-        return res.json(modelsData, 200, corsHeaders);
+        return res.json(modelsData, 200, {
+          ...corsHeaders,
+          'X-Api-Key-Source': entry.source,
+        });
       }
       return res.json({ error: lastErr }, lastStatus, corsHeaders);
     } catch (err) {
@@ -1355,8 +1447,11 @@ export default async ({ req, res, log, error }) => {
   const watchdog = createIdleAbortWatchdog(chatTimeoutMs);
   try {
     let upstreamRes = null;
-    for (let i = 0; i < effectiveKeys.length; i += 1) {
-      const activeKey = effectiveKeys[i];
+    let activeSource = 'none';
+    for (let i = 0; i < effectiveEntries.length; i += 1) {
+      const entry = effectiveEntries[i];
+      const activeKey = entry.key;
+      activeSource = entry.source;
       watchdog.touch();
       upstreamRes = await sendUpstreamChat(
         reasoningOptions.hasExtras
@@ -1376,9 +1471,11 @@ export default async ({ req, res, log, error }) => {
 
         if (
           ROTATABLE_UPSTREAM_STATUSES.has(upstreamRes.status) &&
-          i + 1 < effectiveKeys.length
+          i + 1 < effectiveEntries.length
         ) {
-          log(`API key #${i + 1} returned HTTP ${upstreamRes.status}; failing over to key #${i + 2}.`);
+          log(
+            `API key #${i + 1} (${entry.source}) returned HTTP ${upstreamRes.status}; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+          );
           continue;
         }
 
@@ -1392,6 +1489,15 @@ export default async ({ req, res, log, error }) => {
           upstreamRes = await sendUpstreamChat(baseRequestBody, activeKey, watchdog.signal);
           if (!upstreamRes.ok) {
             const retryParsed = await readUpstreamJsonSafe(upstreamRes);
+            if (
+              ROTATABLE_UPSTREAM_STATUSES.has(upstreamRes.status) &&
+              i + 1 < effectiveEntries.length
+            ) {
+              log(
+                `API key #${i + 1} (${entry.source}) returned HTTP ${upstreamRes.status} on retry; failing over to key #${i + 2} (${effectiveEntries[i + 1].source}).`
+              );
+              continue;
+            }
             log(`Upstream AI retry returned HTTP ${upstreamRes.status}`);
             return res.json(
               {
@@ -1436,6 +1542,7 @@ export default async ({ req, res, log, error }) => {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
+          'X-Api-Key-Source': activeSource,
         }
       );
     }
@@ -1449,7 +1556,10 @@ export default async ({ req, res, log, error }) => {
       );
     }
 
-    return res.json(data, 200, corsHeaders);
+    return res.json(data, 200, {
+      ...corsHeaders,
+      'X-Api-Key-Source': activeSource,
+    });
   } catch (err) {
     if (isTimeoutError(err) || isTimeoutError(watchdog.signal.reason)) {
       error(`Upstream chat request timed out after ${chatTimeoutMs}ms`);
@@ -1470,4 +1580,11 @@ export default async ({ req, res, log, error }) => {
       watchdog.clear();
     }
   }
+};
+
+export {
+  buildPrioritizedKeyPool,
+  isAllowClientApiKeyEnabled,
+  parseClientSuppliedKeys,
+  resolveUpstreamKeyPool,
 };

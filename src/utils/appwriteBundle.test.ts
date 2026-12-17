@@ -92,9 +92,18 @@ test('buildAppwriteBundleFiles builds pre-configured appwrite.config.json and ru
   assert.equal(runtimeCfg.PROXY_SECRET, 'proxy-token-5678');
   assert.equal(runtimeCfg.AUTH_API_URL, 'https://api.example.com');
   assert.equal(runtimeCfg.AUTH_BRIDGE_SECRET, 'bridge-secret-999');
+  assert.equal(runtimeCfg.ALLOW_CLIENT_API_KEY, 'false');
   assert.equal(runtimeCfg.REQUIRE_USER_API_KEY, 'true');
   assert.equal(runtimeCfg.UPSTREAM_BASE_URL, undefined);
   assert.ok(files['.gitignore'].includes('src/runtime-config.json'));
+
+  const enabledFiles = buildAppwriteBundleFiles(
+    { ...BASE_OPTS, allowClientApiKey: true },
+    MAIN_JS_FIXTURE,
+    PACKAGE_JSON_FIXTURE
+  );
+  const enabledRuntimeCfg = JSON.parse(enabledFiles['src/runtime-config.json']);
+  assert.equal(enabledRuntimeCfg.ALLOW_CLIENT_API_KEY, 'true');
 });
 
 test('buildAppwriteBundleFiles omits secrets when embedSecretsInBundle is false', () => {

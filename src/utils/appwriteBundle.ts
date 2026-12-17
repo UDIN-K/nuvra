@@ -250,9 +250,7 @@ export function buildAppwriteBundleFiles(
   if (authApiUrl) {
     runtimeConfig.AUTH_API_URL = authApiUrl;
   }
-  if (opts.allowClientApiKey) {
-    runtimeConfig.ALLOW_CLIENT_API_KEY = 'true';
-  }
+  runtimeConfig.ALLOW_CLIENT_API_KEY = opts.allowClientApiKey ? 'true' : 'false';
   if (opts.requireUserApiKey) {
     runtimeConfig.REQUIRE_USER_API_KEY = 'true';
   }
@@ -300,7 +298,7 @@ export function buildAppwriteBundleFiles(
     formatEnvLine('PROXY_SECRET', ''),
     formatEnvLine('AUTH_API_URL', authApiUrl),
     formatEnvLine('AUTH_BRIDGE_SECRET', ''),
-    formatEnvLine('ALLOW_CLIENT_API_KEY', opts.allowClientApiKey ? 'true' : ''),
+    formatEnvLine('ALLOW_CLIENT_API_KEY', opts.allowClientApiKey ? 'true' : 'false'),
     formatEnvLine('REQUIRE_USER_API_KEY', opts.requireUserApiKey ? 'true' : ''),
     formatEnvLine('UPSTREAM_BASE_URL', isDefaultNvidia ? '' : upstreamBaseUrl),
     formatEnvLine('UPSTREAM_TIMEOUT_MS', String(timeoutMs)),
@@ -313,7 +311,7 @@ export function buildAppwriteBundleFiles(
     formatEnvLine('PROXY_SECRET', opts.embedSecretsInBundle ? proxySecret : ''),
     formatEnvLine('AUTH_API_URL', authApiUrl),
     formatEnvLine('AUTH_BRIDGE_SECRET', opts.embedSecretsInBundle ? authBridgeSecret : ''),
-    formatEnvLine('ALLOW_CLIENT_API_KEY', opts.allowClientApiKey ? 'true' : ''),
+    formatEnvLine('ALLOW_CLIENT_API_KEY', opts.allowClientApiKey ? 'true' : 'false'),
     formatEnvLine('REQUIRE_USER_API_KEY', opts.requireUserApiKey ? 'true' : ''),
     formatEnvLine('UPSTREAM_BASE_URL', isDefaultNvidia ? '' : upstreamBaseUrl),
     formatEnvLine('UPSTREAM_TIMEOUT_MS', String(timeoutMs)),
