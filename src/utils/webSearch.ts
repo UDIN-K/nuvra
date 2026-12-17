@@ -450,10 +450,13 @@ const EXPLICIT_SEARCH_RE =
   /\b(?:cari(?:in|kan)?\s+(?:dong\s+|dulu\s+)?(?:di\s+)?(?:web|internet|google|online)|cariin\b|search\s+(?:the\s+)?(?:web|online|internet|di\s+google)|web\s+search|browsing|browse\s+the\s+web|googling|googlein|look\s+up\s+online|cek\s+(?:di\s+)?(?:web|internet|google|online)|buka\s+google)\b/i;
 
 const FRESH_OR_LIVE_RE =
-  /\b(?:hari\s+ini|kemarin|besok|barusan|tadi\s+(?:pagi|siang|sore|malam)|sekarang|saat\s+ini|terbaru|terkini|terupdate|update\s+terbaru|versi\s+terbaru|minggu\s+ini|bulan\s+ini|tahun\s+ini|202[5-9]|203\d|today|yesterday|tomorrow|tonight|right\s+now|currently|latest|newest|recent(?:ly)?|breaking|this\s+week|this\s+month|this\s+year|up\s+to\s+date|real[\s-]?time)\b/i;
+  /\b(?:hari\s+ini|kemarin|besok|barusan|tadi\s+(?:pagi|siang|sore|malam)|sekarang|saat\s+ini|terbaru|terkini|terupdate|update\s+terbaru|versi\s+terbaru|rilis\s+terbaru|fitur\s+terbaru|minggu\s+ini|bulan\s+ini|tahun\s+ini|202[5-9]|203\d|today|yesterday|tomorrow|tonight|right\s+now|currently|latest|newest|recent(?:ly)?|breaking|this\s+week|this\s+month|this\s+year|up\s+to\s+date|real[\s-]?time|changelog|release\s+notes)\b/i;
 
 const VOLATILE_TOPIC_RE =
-  /\b(?:harga\s+\w+|kurs\b|nilai\s+tukar|cuaca\b|prakiraan\s+cuaca|berita\b|kabar\s+terbaru|skor\b|hasil\s+pertandingan|klasemen\b|jadwal\s+(?:pertandingan|bola|liga|sholat|shalat|imsak|kereta|penerbangan|konser|rilis)|gempa\b|saham\b|ihsg\b|bitcoin\b|btc\b|ethereum\b|eth\b|emas\s+antam|harga\s+emas|bbm\b|trending\b|viral\b|rilis\s+\w+|tanggal\s+rilis|weather\b|forecast\b|stock\s+price|exchange\s+rate|news\b|live\s+score|standings\b|who\s+won|release\s+date|price\s+of)\b/i;
+  /\b(?:harga\s+\w+|kurs\b|nilai\s+tukar|cuaca\b|prakiraan\s+cuaca|berita\b|kabar\s+terbaru|skor\b|hasil\s+pertandingan|klasemen\b|jadwal\s+(?:pertandingan|bola|liga|sholat|shalat|imsak|kereta|penerbangan|konser|rilis)|gempa\b|saham\b|ihsg\b|bitcoin\b|btc\b|ethereum\b|eth\b|emas\s+antam|harga\s+emas|bbm\b|trending\b|viral\b|rilis\s+\w+|tanggal\s+rilis|dokumentasi\s+\w+|official\s+docs|undang-undang|uu\s+no|peraturan\s+(?:pemerintah|menteri|baru)|tarif\b|ump\b|umr\b|jam\s+buka|spesifikasi\s+\w+|spek\s+\w+|benchmark\s+\w+|weather\b|forecast\b|stock\s+price|exchange\s+rate|news\b|live\s+score|standings\b|who\s+won|release\s+date|price\s+of|latest\s+version)\b/i;
+
+const FACT_VERIFICATION_RE =
+  /\b(?:cek\s+fakta|benarkah\b|apakah\s+benar|fact\s+check|kapan\s+(?:rilis|dirilis|tayang|mulai)|when\s+was\s+.+\s+released|berapa\s+(?:populasi|penduduk|harga|biaya|tarif))\b/i;
 
 const CURRENT_ROLE_RE =
   /\b(?:siapa\s+(?:presiden|wakil\s+presiden|menteri|gubernur|bupati|walikota|ceo|pelatih|ketua|juara|pemimpin)|who\s+is\s+(?:the\s+)?(?:current\s+)?(?:president|prime\s+minister|ceo|governor|coach|champion|leader))\b/i;
@@ -486,6 +489,7 @@ export function decideAutoWebSearch(
     !isOfflineTransform &&
     (FRESH_OR_LIVE_RE.test(withoutCode) ||
       VOLATILE_TOPIC_RE.test(withoutCode) ||
+      FACT_VERIFICATION_RE.test(withoutCode) ||
       CURRENT_ROLE_RE.test(withoutCode))
   ) {
     return true;
@@ -512,15 +516,15 @@ export function buildWebSearchToolInstruction(
   const nowIso = options.nowIso || new Date().toISOString().slice(0, 10);
   const remaining = Math.max(1, options.remainingSearches ?? 1);
   const existingNote = options.hasExistingResults
-    ? 'Some search results are already attached below. Only request one more search if critical details are still missing or the query needs refinement.'
-    : 'Do NOT search for greetings, basic math, casual chat, pure coding/writing tasks, or timeless facts you are already confident about.';
+    ? 'Initial search results are already attached below. If key facts are still missing, outdated, or ambiguous, emit another <web_search>refined query</web_search>; otherwise write your final cited answer.'
+    : 'Trigger <web_search> automatically whenever you are not 100% certain, need current docs/SDKs/versions/prices/events/laws, or want to verify external facts. Do NOT search for greetings, basic math, casual chat, or pure creative/offline coding tasks.';
 
   return [
-    `Today's date is ${nowIso}. You have access to live web search (${remaining} search${remaining === 1 ? '' : 'es'} remaining this turn).`,
-    'Whenever you need up-to-date information, current prices/weather/news, recent software releases, or want to verify a factual claim you are unsure about, respond with ONLY a single line containing:',
+    `Today's date is ${nowIso}. You have autonomous live web search enabled (${remaining} search${remaining === 1 ? '' : 'es'} remaining this turn).`,
+    'Whenever a request needs fresh information, current documentation, releases, prices, weather, news, laws, or verification of uncertain facts, output ONLY a single line:',
     '<web_search>concise search query</web_search>',
-    'Include no prose, markdown, or explanation before or after that tag. The app will automatically run the search and call you again with the verified results.',
-    'NEVER claim that you cannot browse or search the internet while this tool is available — use <web_search> instead.',
+    'Include no prose, markdown, or explanation before or after that tag. The app will automatically run DuckDuckGo/web search and call you again with verified results.',
+    'NEVER guess outdated answers or claim you cannot browse/search the internet while this tool is active — emit <web_search>...</web_search> first.',
     existingNote,
   ].join('\n');
 }

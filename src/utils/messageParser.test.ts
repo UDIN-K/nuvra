@@ -242,4 +242,39 @@ test('extractArtifacts detects previewable React/JSX/TSX components, bundles sib
   assert.ok(artifacts[0].extraCss?.[0].includes('.pill'));
 });
 
+test('extractArtifacts detects flashcard decks from flashcards fence or JSON card schema', () => {
+  const md = [
+    '```flashcards',
+    '{"title":"OSI Layers","cards":[{"front":"Layer 7?","back":"Application Layer","hint":"HTTP/DNS"}]}',
+    '```',
+    '',
+    '```json',
+    '{"title":"HTTP Status","cards":[{"front":"404","back":"Not Found"},{"front":"200","back":"OK"}]}',
+    '```',
+  ].join('\n');
+
+  const artifacts = extractArtifacts(md, 'msg_fc');
+  assert.equal(artifacts.length, 2);
+  assert.equal(artifacts[0].language, 'flashcards');
+  assert.equal(artifacts[0].title, 'OSI Layers');
+  assert.equal(artifacts[0].previewable, true);
+  assert.equal(artifacts[1].language, 'flashcards');
+  assert.equal(artifacts[1].title, 'HTTP Status');
+  assert.equal(artifacts[1].previewable, true);
+});
+
+test('extractArtifacts excludes inline interactive questions blocks so they stay inside chat', () => {
+  const md = [
+    'Sebelum lanjut, pilih dulu:',
+    '```questions',
+    '{"title":"Detail","questions":[{"id":"q1","question":"Level?","type":"single","options":["Pemula","Mahir"]}]}',
+    '```',
+  ].join('\n');
+
+  const blocks = parseMarkdownBlocks(md);
+  assert.equal(blocks[1].type, 'code');
+  const artifacts = extractArtifacts(md, 'msg_q');
+  assert.equal(artifacts.length, 0);
+});
+
 

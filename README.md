@@ -1,414 +1,252 @@
-<div align="center" id="top">
+<div align="center">
 
 <img src="./docs/banner.svg" alt="Nuvra Studio — Open-Source AI Workspace for Appwrite & NVIDIA NIM" width="100%" />
 
 <br />
 <br />
 
-[![GitHub Stars](https://img.shields.io/github/stars/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/network/members)
-[![GitHub Issues](https://img.shields.io/github/issues/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)](https://github.com/UDIN-K/nuvra/issues)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-059669?style=flat-square&labelColor=18181b)](./LICENSE)
-![React 19](https://img.shields.io/badge/React-19-059669?style=flat-square&logo=react&logoColor=white&labelColor=18181b)
-![Top Language](https://img.shields.io/github/languages/top/UDIN-K/nuvra?style=flat-square&color=059669&labelColor=18181b)
-![Vite 8](https://img.shields.io/badge/Vite-8-059669?style=flat-square&logo=vite&logoColor=white&labelColor=18181b)
-![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-059669?style=flat-square&logo=tailwindcss&logoColor=white&labelColor=18181b)
-![Appwrite](https://img.shields.io/badge/Appwrite-Functions-059669?style=flat-square&logo=appwrite&logoColor=white&labelColor=18181b)
-![NVIDIA NIM](https://img.shields.io/badge/NVIDIA-NIM-059669?style=flat-square&logo=nvidia&logoColor=white&labelColor=18181b)
+[![React 19](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Appwrite](https://img.shields.io/badge/Backend-Appwrite_Functions-FD366E?style=flat-square&logo=appwrite&logoColor=white)](https://appwrite.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](./LICENSE)
 
-<p align="center">
-  <strong>A fast, self-hostable AI workspace &amp; agent studio built for static hosting.</strong><br />
-  Keep API keys strictly server-side with an Appwrite Function proxy for NVIDIA NIM, load portable <code>SKILL.md</code> workflows, preview live HTML/SVG artifacts, and optionally sync accounts on shared cPanel hosting.
-</p>
+**An editorial-grade, self-hostable AI workspace powered by NVIDIA NIM, Appwrite Functions, free autonomous web search, live split-pane artifacts, interactive study flashcards, and per-user multi-key failover.**
 
-<p align="center">
-  <a href="#features">Features</a> &nbsp;&middot;&nbsp;
-  <a href="#architecture">Architecture</a> &nbsp;&middot;&nbsp;
-  <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
-  <a href="#hermes-skills">Hermes Skills</a> &nbsp;&middot;&nbsp;
-  <a href="#deployment">Deployment</a> &nbsp;&middot;&nbsp;
-  <a href="#api-reference">API</a> &nbsp;&middot;&nbsp;
-  <a href="#contributing">Contributing</a>
-</p>
+[Workspace Preview](#-workspace-preview) · [Features](#-key-features) · [Quick Start (2 Min)](#-option-1-try-locally-in-2-minutes-preview-mode) · [Deploy Guide](#-step-by-step-deployment-guide) · [Troubleshooting](#-beginner-troubleshooting--faq)
 
 </div>
 
 ---
 
-## Why Nuvra Studio?
+## 👀 Workspace Preview
 
-Most static AI frontends ask you to paste API keys directly into browser `localStorage` — exposing secrets to anyone with DevTools or a misbehaving extension. **Nuvra Studio** keeps the frontend completely static while isolating every secret behind lightweight, deploy-anywhere backends:
+### Light Mode — Split-Pane Chat, Study Flashcards, Interactive Questions & Live Artifacts
+<img src="./docs/preview-workspace.svg" alt="Nuvra Studio Light Mode Workspace — Chat thread with DuckDuckGo web search, interactive flashcards, clickable question prompts, and live HTML artifact preview" width="100%" />
 
-- **Zero secrets in the browser** — Host the React SPA on Appwrite Sites, Vercel, Cloudflare Pages, Netlify, or cPanel `public_html`.
-- **Zero-dependency inference proxy** — Forward completions and live model discovery through [`backend/appwrite-function`](./backend/appwrite-function) (plain Node.js 18+, no `npm install` required).
-- **Works out of the box** — Ships with a built-in **Preview Mode** (streaming responses, reasoning traces, and interactive artifacts) plus a **browser-local account fallback**, so you can explore the entire workspace with zero backend setup.
-- **No-SSH cross-device sync** — Need accounts, cloud history, and file uploads on budget hosting? Drop [`backend/cpanel-php-api`](./backend/cpanel-php-api) (PHP 8.1+ PDO + MySQL) into cPanel File Manager.
-
----
-
-<h2 id="features">Features</h2>
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Agentic Modes &amp; Effort Control</h3>
-      Switch between <strong>5 AI modes</strong> (<code>Standard</code>, <code>Self-Improve</code>, <code>Agentic Code</code>, <code>System Architect</code>, <code>Deep Research</code>) and <strong>4 effort levels</strong> (<code>Low</code>, <code>Medium</code>, <code>High</code>, <code>Max</code>) that tune token budgets, temperature, and extended thinking per chat.
-    </td>
-    <td width="50%" valign="top">
-      <h3>67 Built-in Hermes Skills (<code>SKILL.md</code>)</h3>
-      Browse, install, and toggle portable agent workflows across 8 categories (6 pre-installed). Import custom <code>SKILL.md</code> specs directly from a <strong>GitHub URL</strong> (auto-converted to raw) or by pasting YAML frontmatter + Markdown.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Live Split-Pane Artifacts &amp; Exports</h3>
-      Automatically extracts fenced <code>html</code>, <code>svg</code>, <code>document</code>, <code>slides</code>, <code>markdown</code>, and <code>csv</code> snippets into a side panel (with sandboxed <code>iframe</code> for HTML/SVG). Export any reply, artifact, or full conversation directly in the browser to <strong>PDF</strong>, <strong>Word (.docx)</strong>, <strong>PowerPoint (.pptx)</strong>, <strong>Excel (.xlsx)</strong>, <strong>CSV</strong>, or <strong>Markdown</strong> — 100% static with lazy-loaded modules.
-    </td>
-    <td width="50%" valign="top">
-      <h3>Collapsible Reasoning Traces</h3>
-      Inspect step-by-step thinking cleanly without cluttering the final answer. Supports both OpenAI/NIM <code>reasoning_content</code> fields (e.g. DeepSeek R1) and inline <code>&lt;think&gt;...&lt;/think&gt;</code> blocks during streaming.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Flexible NVIDIA NIM Routing</h3>
-      Connect via <strong>Direct Appwrite Function URL</strong> or the <strong>Appwrite Execution API</strong> (<code>/executions</code>), run one-click connection checks, sync the live <code>/v1/models</code> catalog, and copy ready-to-deploy proxy code straight from the settings modal.
-    </td>
-    <td width="50%" valign="top">
-      <h3>Complete Chat Workspace</h3>
-      Full-text sidebar search, pinned chats, inline rename, date-bucket grouping (<em>Today</em>, <em>Yesterday</em>, <em>Previous 7 days</em>, <em>Older</em>), message editing, regeneration with <strong>response variant switching</strong>, Markdown export, and light/dark mode.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Prompt Library &amp; Response Styles</h3>
-      Includes 6 built-in prompt templates plus custom template creation with optional system prompts. Pick from 5 response styles: <code>Normal</code>, <code>Concise</code>, <code>Explanatory</code>, <code>Formal</code>, and <code>Bahasa Indonesia</code>.
-    </td>
-    <td width="50%" valign="top">
-      <h3>PDF/Office Uploads &amp; Lean Markdown</h3>
-      Attach <strong>PDF</strong>, <strong>DOCX</strong>, <strong>XLSX</strong>, and <strong>PPTX</strong> files (up to 10 MB, parsed client-side with a bundled <code>pdf.js</code> worker — no backend needed), text/code files (<code>.ts</code>, <code>.tsx</code>, <code>.js</code>, <code>.py</code>, <code>.json</code>, <code>.md</code>, <code>.sql</code>, <code>.csv</code>, <code>.html</code>, <code>.css</code>, <code>.txt</code>), and images (<code>PNG</code>, <code>JPEG</code>, <code>WEBP</code>).
-    </td>
-  </tr>
-</table>
+### Dark Mode — Reasoning Traces, Quick Prompt Picker, Mermaid Diagrams & Multi-Key Vault
+<img src="./docs/preview-features.svg" alt="Nuvra Studio Dark Mode & Account Vault — DeepSeek reasoning trace, Quick Prompt Picker popover, Mermaid flowchart preview, and per-user rotating NVIDIA NIM API keys" width="100%" />
 
 ---
 
-<h2 id="architecture">Architecture</h2>
+## ✨ Why Nuvra Studio?
 
-```mermaid
-flowchart LR
-    subgraph Browser["Browser — Static SPA (Untrusted)"]
-        UI["Nuvra Studio<br/>React 19 · Vite 8 · Tailwind 4"]
-        LS[("localStorage<br/>Cache &amp; Local Fallback")]
-        UI <--> LS
-    end
+Most open-source AI chat apps either expose your API keys in the browser bundle, force you into complex Docker/Postgres stacks, or treat every response as a plain wall of text.
 
-    subgraph Appwrite["Appwrite Cloud / Self-Hosted"]
-        FN["Appwrite Function (Node.js)<br/>CORS · Optional X-Proxy-Secret<br/>Holds NVIDIA_API_KEY"]
-    end
+**Nuvra Studio** separates what should stay simple from what must stay secure:
 
-    subgraph Upstream["NVIDIA NIM"]
-        NIM["integrate.api.nvidia.com<br/>/v1/models &amp; /v1/chat/completions"]
-    end
-
-    subgraph Cpanel["Optional cPanel Shared Hosting"]
-        PHP["PHP 8.1+ REST API<br/>PDO · bcrypt · SHA-256 Tokens"]
-        DB[("MySQL 8 / MariaDB")]
-        UP[("uploads/<br/>MIME-verified")]
-        PHP <--> DB
-        PHP <--> UP
-    end
-
-    UI -- "HTTPS (JSON / SSE)" --> FN
-    FN -- "Bearer NVIDIA_API_KEY" --> NIM
-    UI -. "Bearer Session Token (Optional)" .-> PHP
-```
-
-### Connection Modes
-
-| Mode | Endpoint Pattern | Best For | Notes |
-| --- | --- | --- | --- |
-| **Preview** *(default)* | Built-in local simulator | Trying the UI immediately | Deterministic streaming replies, thinking traces, and HTML/SVG artifacts — no keys needed. |
-| **Function URL** | `https://<id>.appwrite.global` | Production interactive chat | Client supports `text/event-stream` (SSE) and JSON responses; restricts access via `ALLOWED_ORIGIN` and optional `PROXY_SECRET`. |
-| **Appwrite Execution API** | `POST {endpoint}/functions/{id}/executions` | Stricter Appwrite RBAC | Sends `X-Appwrite-Project` and unwraps Appwrite's `responseBody` envelope automatically (buffered response). |
+1. **Zero Secret Leaks**: The frontend builds into plain static files (`dist/`). No NVIDIA API keys are baked into client JS/HTML.
+2. **Flexible Key Ownership**: Use one server key in your Appwrite Function **or** let each logged-in user store their own pool of `nvapi-...` keys with automatic failover (`401 / 403 / 429`).
+3. **Interactive Outputs, Not Plain Walls of Text**: Renders live `HTML/CSS/JS`, `React TSX/JSX`, `SVG`, `Mermaid`, `Slides`, `CSV`, interactive **Study Flashcards**, and **Clickable Clarifying Question Forms** directly inside the workspace.
+4. **Works Immediately Out of the Box**: Clone and run in 2 minutes using built-in Preview Mode, then plug in Appwrite Functions + NVIDIA NIM when you are ready for live AI.
 
 ---
 
-## Models, Modes &amp; Effort Levels
+## 🚀 Key Features
 
-### Curated NVIDIA NIM Models
-
-Once connected to Appwrite, click **Refresh** in the model selector or settings modal to pull the live NVIDIA NIM `/v1/models` catalog (curated entries remain pinned at the top).
-
-| Model | Model ID | Provider | Context | Tag |
-| --- | --- | --- | --- | --- |
-| **Llama 3.3 70B** *(default)* | `meta/llama-3.3-70b-instruct` | Meta via NVIDIA NIM | 128K | `Fast` |
-| **DeepSeek R1** | `deepseek-ai/deepseek-r1` | DeepSeek via NVIDIA NIM | 64K | `Reasoning` |
-| **Nemotron 70B** | `nvidia/llama-3.1-nemotron-70b-instruct` | NVIDIA | 128K | `Balanced` |
-| **Qwen 2.5 Coder 32B** | `qwen/qwen2.5-coder-32b-instruct` | Qwen via NVIDIA NIM | 32K | `Code` |
-| **Mixtral 8x22B** | `mistralai/mixtral-8x22b-instruct-v0.1` | Mistral via NVIDIA NIM | 64K | `MoE` |
-
-### AI Modes
-
-| Mode | Behavior |
-| --- | --- |
-| **Standard** | Balanced workspace assistant for general tasks and writing. |
-| **Self-Improve** | Formulates a candidate solution, audits it for gaps/edge cases/security flaws, then returns the refined output. |
-| **Agentic Code** | End-to-end engineering: architecture breakdown, interface contracts, complete code without placeholders, and verification commands. |
-| **System Architect** | Analyzes requirements, trust boundaries, data flow, failure modes, and cost/latency tradeoffs before recommending a design. |
-| **Deep Research** | Decomposes prompts into sub-questions, weighs competing evidence, separates facts from assumptions, and synthesizes conclusions. |
-
-### Effort Levels
-
-| Effort | Max Tokens | Temperature | Extended Thinking |
-| --- | :---: | :---: | :---: |
-| **Low** | `1024` (capped) | `0.3` (capped at `0.4`) | Off |
-| **Medium** *(default)* | `2048` | `0.6` | User toggle |
-| **High** | `4096` (min) | `0.5` (capped at `0.5`) | Forced On |
-| **Max** | `8192` (min) | `0.4` (capped at `0.4`) | Forced On |
+| Capability | What It Does For You |
+| :--- | :--- |
+| **5 AI Agent Modes** | Switch anytime between **Standard**, **Self-Improve** (self-critique before answering), **Agentic Code**, **System Architect**, and **Deep Research**. |
+| **4 Effort Levels + Auto Compaction** | Scale from **Low** (`1K`) and **Medium** (`2K`) up to **High** (`8K`) and **Max** (`16K` chunks). Automatically compacts older conversation turns when nearing model context limits (`cold-cache safe`) and resumes interrupted streams. |
+| **Free Autonomous Web Search (`Auto / On / Off`)** | Runs client-free up to 3 autonomous search rounds via **DuckDuckGo + Wikipedia** (`Auto` mode searches automatically only when current internet facts are needed — no paid search API required). |
+| **Interactive Flashcards & AI Question Forms** | Automatically creates ChatGPT-style flip **Flashcards** (hint toggle, mastery progress bar, keyboard shortcuts `Space / ← → / 1-2`) and clickable **Multi-Question Forms** (`single`, `multi`, or custom text) when clarifying your goals. |
+| **Quick Prompt Picker & 67 Hermes Skills** | Access built-in + custom **Prompt Templates** (plus *"Minta AI Klarifikasi Dulu"*) directly from the composer **Prompt** button, alongside **67 portable `SKILL.md` skills** for coding, docs, ops, and research. |
+| **Live Split-Pane Artifacts & Browser Exports** | Live preview `HTML`, `React TSX/JSX` (with Tailwind & Lucide), `SVG`, `Mermaid`, `Slides`, `Document`, and `CSV`. Export straight from your browser to **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV, PNG, or Markdown**. |
+| **Documents, OCR & Voice Input** | Drag-and-drop `PDF`, `DOCX`, `XLSX`, `PPTX`, `ZIP`, code files, and images up to **50 MB**. Extract text from screenshots offline with **Tesseract OCR (`eng+ind`)** or dictate via Voice Input. |
+| **Per-User Accounts, Profile Photo & Multi-Key Pool** | Built-in sign-in, crop/upload **Profile Avatar**, cross-device chat sync via optional **cPanel PHP + MySQL** backend (zero SSH needed), and per-user **NVIDIA NIM Multi-Key Pool** with automatic key rotation. |
+| **PWA Installable + Light/Dark Theme** | Install directly on Android, iOS, macOS, or Windows as a standalone app with custom Light and Dark themes. |
 
 ---
 
-<h2 id="hermes-skills">Hermes Skills Marketplace (67 Built-in)</h2>
+## 🛠 Choose Your Setup Path
 
-Active skills are automatically merged into the conversation's system prompt alongside the chosen AI mode, effort preset, and response style. Six skills are pre-installed out of the box (`ethos-explore`, `hermes-security`, `dynamic-workflow`, `grill-me`, `dcf-model`, `docker-management`).
+Pick the option that fits what you want to do right now:
 
-| Category | Count | Example Slugs |
-| --- | :---: | --- |
-| **Coding &amp; Workflows** | 12 | `dynamic-workflow`, `grill-me`, `ast-grep`, `code-wiki`, `codebase-inspection`, `github` |
-| **NVIDIA &amp; AI** | 12 | `nemo-fabric-integrate`, `accelerated-computing-cudf`, `deepstream-dev`, `cuopt-numerical-optimization-formulation`, `dspy`, `axolotl` |
-| **DevOps &amp; Infra** | 9 | `docker-management`, `sdlc-review`, `hermes-telemetry`, `langfuse`, `hermes-s6-container-supervision` |
-| **Finance &amp; Business** | 8 | `dcf-model`, `3-statement-model`, `comps-analysis`, `lbo-model`, `merger-model`, `excel-author` |
-| **Agentic AI** | 7 | `ethos-explore`, `ethos-orchestrate`, `ethos-write`, `advanced-delegation`, `mcp-serve` |
-| **Research &amp; Strategy** | 7 | `arxiv`, `competitor-news-monitor`, `duckduckgo-search`, `darwinian-evolver`, `indonesian-tech-editorial` |
-| **Security &amp; Review** | 6 | `hermes-security`, `adversarial-ux-test`, `blocked-page-recovery`, `domain-intel`, `hermes-jailbreak-kernel` |
-| **Memory &amp; Docs** | 6 | `hermes-memory-wiki`, `obsidian`, `google-workspace`, `email-inbox-triage`, `live-dashboard` |
-
-<details>
-<summary><strong>Importing a custom <code>SKILL.md</code> (click to view format)</strong></summary>
-
-Open **Skills** from the sidebar and click **Import `SKILL.md`**. Paste a GitHub blob URL (automatically converted to `raw.githubusercontent.com`) or paste Markdown directly:
-
-```markdown
----
-name: api-contract-reviewer
-description: Reviews REST API payloads for backward compatibility and edge cases.
-author: your-handle
-category: Coding & Workflows
----
-
-# API Contract Reviewer
-
-1. Check request and response schemas for breaking changes.
-2. Flag missing validation, pagination limits, or ambiguous error codes.
-3. Propose additive, backward-compatible revisions with concrete JSON examples.
-```
-
-</details>
+| Goal | Time Needed | What You Need | Go To |
+| :--- | :--- | :--- | :--- |
+| **Just explore the UI on your laptop** | ~2 minutes | Node.js 20+ | [Option 1: Local Preview](#-option-1-try-locally-in-2-minutes-preview-mode) |
+| **Use real free NVIDIA AI models** | ~5 minutes | Free accounts at [NVIDIA Build](https://build.nvidia.com/) + [Appwrite](https://cloud.appwrite.io/) | [Option 2: Connect Free AI](#-option-2-connect-free-real-ai-nvidia-nim--appwrite) |
+| **Publish your website online for free** | ~3 minutes | Vercel / Netlify / Cloudflare / Appwrite Sites | [Option 3: Publish Online](#-option-3-publish-the-website-online) |
+| **Sync user accounts, avatars & multi-keys in MySQL** | ~10 minutes | Standard cPanel shared hosting (PHP + MySQL) | [Option 4: Optional cPanel Cloud Sync](#-option-4-optional-cpanel-php--mysql-sync) |
 
 ---
 
-<h2 id="quick-start">Quick Start</h2>
+## 💻 Option 1: Try Locally in 2 Minutes (Preview Mode)
 
-### Prerequisites
+You do **not** need an API key or backend server just to test the interface, artifacts, flashcards, or exports.
 
-- **Node.js 18+** (Node.js 22 recommended)
-- **npm** (included with Node.js)
-
-### Run Locally
-
+### 1. Make sure Node.js 20+ is installed
+Check your version in Terminal / Command Prompt:
 ```bash
-# 1. Clone the repository
-git clone https://github.com/UDIN-K/nuvra.git
-cd nuvra
+node -v
+```
+If you don't have Node.js yet, download the LTS version from [nodejs.org](https://nodejs.org/).
 
-# 2. Install dependencies
+### 2. Download & start the app
+```bash
+git clone https://github.com/your-org/nuvra-studio.git
+cd nuvra-studio
 npm install
-
-# 3. (Optional) Copy environment template for pre-filled endpoints
-cp .env.example .env
-
-# 4. Start the dev server on http://localhost:3000
 npm run dev
 ```
 
-Open `http://localhost:3000` — Nuvra Studio starts immediately in **Preview Mode** so you can send prompts, test skills, inspect reasoning traces, preview HTML/SVG artifacts, and try the Demo account without configuring any server.
-
-### Scripts &amp; Testing
-
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Start Vite development server at `http://0.0.0.0:3000` |
-| `npm run build` | Build production static bundle into `dist/` |
-| `npm run preview` | Preview the production `dist/` bundle locally |
-| `npm run lint` | Run TypeScript type-checking (`tsc --noEmit`) |
-| `npx tsx --test src/utils/*.test.ts src/services/*.test.ts` | Run the unit tests (parsers, documents, skills, Appwrite &amp; cPanel clients) |
+### 3. Open in your browser
+Visit **[http://localhost:3000](http://localhost:3000)**.
+The workspace opens immediately in **Preview Mode** — try generating starter prompts, flipping flashcards, exporting documents, or uploading files.
 
 ---
 
-## Environment Variables
+## 🤖 Option 2: Connect Free Real AI (NVIDIA NIM + Appwrite)
 
-All frontend variables are optional — you can also configure endpoints at runtime inside the **Appwrite Connection** and **Account → cPanel Sync** modals.
+To chat with real models (`Llama 3.3 70B`, `DeepSeek R1`, `Nemotron Super 49B`, `Qwen 2.5 Coder 32B`, `Llama 3.2 90B Vision`, plus dynamic NIM catalog sync), connect the lightweight proxy inside `backend/appwrite-function/`.
 
-| Variable | Scope | Required | Description |
-| --- | --- | :---: | --- |
-| `VITE_APPWRITE_FUNCTION_URL` | Frontend (build-time) | No | Direct Appwrite Function domain URL (e.g. `https://xxx.appwrite.global`). |
-| `VITE_APPWRITE_ENDPOINT` | Frontend (build-time) | No | Appwrite API endpoint (defaults to `https://cloud.appwrite.io/v1`). |
-| `VITE_APPWRITE_PROJECT_ID` | Frontend (build-time) | No | Appwrite Project ID (used with Execution API mode). |
-| `VITE_APPWRITE_FUNCTION_ID` | Frontend (build-time) | No | Appwrite Function ID (used with Execution API mode). |
-| `VITE_CPANEL_API_URL` | Frontend (build-time) | No | Base URL of your optional cPanel PHP sync API (e.g. `https://api.yourdomain.com`). |
-| `NVIDIA_API_KEY` | Appwrite Function only | Yes *(live)* | NVIDIA NIM API key from [build.nvidia.com](https://build.nvidia.com). Never expose to the browser. |
-| `ALLOWED_ORIGIN` | Appwrite Function only | Recommended | Comma-separated allowed frontend origins for CORS (avoid `*` in production). |
-| `PROXY_SECRET` | Appwrite Function only | No | Optional shared secret enforced via the `X-Proxy-Secret` request header. |
+### Step A — Get a Free NVIDIA NIM API Key
+1. Sign up or log in at **[build.nvidia.com](https://build.nvidia.com/)**.
+2. Open any model card and click **Get API Key**.
+3. Copy your key (it starts with `nvapi-...`). You can create multiple keys later if you want automatic failover inside your user account!
 
----
+### Step B — Deploy the Appwrite Function Proxy (Zero External Dependencies)
+1. Create a free project at **[cloud.appwrite.io](https://cloud.appwrite.io/)** (or your self-hosted Appwrite).
+2. Go to **Functions → Create Function** and choose **Node.js (18, 20, or 22)**.
+3. Upload the **`backend/appwrite-function/`** folder (or connect GitHub with root directory `backend/appwrite-function` and entrypoint `src/main.js`).
+   > 💡 **Shortcut inside Nuvra Studio:** You can also open **Connections & Server** in the web app and click **Download Function Bundle** to get a ready-to-upload zip!
+4. Under **Settings → Permissions / Execute Access**, add **`Any`** so browser requests from your website are allowed to reach the proxy.
+5. Under **Settings → Environment Variables**, add:
 
-<h2 id="deployment">Deployment</h2>
+| Variable | Required? | What To Put | Example |
+| :--- | :--- | :--- | :--- |
+| `ALLOWED_ORIGIN` | **Yes** | Your website URL (comma-separated if multiple) | `https://your-site.vercel.app,http://localhost:3000` |
+| `NVIDIA_API_KEY` | Recommended | Your fallback server `nvapi-...` key (optional if every logged-in user enters their own keys in Account settings) | `nvapi-xxxxxxxx...` |
+| `CPANEL_API_URL` | Optional | Your cPanel `index.php` URL if using per-user NVIDIA key vault & account sync | `https://api.yourdomain.com/index.php` |
+| `APPWRITE_FUNCTION_API_KEY` | Optional | Static Appwrite key **only** if deploying to Appwrite Sites where your frontend sets `VITE_APPWRITE_FUNCTION_KEY` | `your-random-token` |
 
-<details>
-<summary><strong>1. Deploy the Static Frontend (Appwrite Sites / Vercel / Cloudflare / cPanel)</strong></summary>
+6. Copy your Appwrite Function **Domain / Execution URL** (for example `https://67abc123.appwrite.global`).
 
-1. Optionally set your `VITE_*` build-time variables.
-2. Run `npm run build` — outputs static assets to `dist/`.
-3. Upload or point your static host's publish directory to `dist/`.
-
-</details>
-
-<details>
-<summary><strong>2. Deploy the Appwrite NVIDIA NIM Proxy (<code>backend/appwrite-function</code>)</strong></summary>
-
-1. In Appwrite Console, create a new **Node.js 18 / 20 / 22** Function.
-2. Point the root directory to `backend/appwrite-function`, set entrypoint to `src/main.js`, and leave the build command empty (zero external dependencies).
-3. Add environment variables under **Settings → Variables**:
-   - `NVIDIA_API_KEY` = your key from `build.nvidia.com`
-   - `ALLOWED_ORIGIN` = your deployed frontend origin (comma-separated supported)
-   - `PROXY_SECRET` *(optional)*
-4. Set **Execute access** to `Any` for direct browser calls (guarded by `ALLOWED_ORIGIN`).
-5. Copy the Function Domain URL into Nuvra Studio's **Appwrite Connection** modal, click **Test**, and **Sync Models**.
-
-> Full Indonesian walkthrough: [`backend/appwrite-function/README.md`](./backend/appwrite-function/README.md)
-
-</details>
-
-<details>
-<summary><strong>3. Deploy the Optional cPanel PHP + MySQL Sync API (<code>backend/cpanel-php-api</code>)</strong></summary>
-
-Designed for standard shared hosting with **no SSH required** (PHP 8.1+ with `pdo_mysql`, `fileinfo`, and `mbstring`).
-
-1. Create a MySQL database &amp; user in cPanel and import [`backend/cpanel-php-api/schema.sql`](./backend/cpanel-php-api/schema.sql) via phpMyAdmin.
-2. Create an API subdomain (e.g. `api.yourdomain.com`) with SSL enabled and upload the contents of `backend/cpanel-php-api/` to its document root.
-3. Copy `config.example.php` to `config.php` and fill in `db_name`, `db_user`, `db_pass`, and `allowed_origins`.
-4. Verify `GET https://api.yourdomain.com/health` returns `{"ok":true,"service":"nuvra-cpanel-php-api"}`.
-5. Enter the URL in Nuvra Studio under **Account → cPanel Sync** (or set `VITE_CPANEL_API_URL`).
-
-> Full Indonesian walkthrough: [`backend/cpanel-php-api/README.md`](./backend/cpanel-php-api/README.md)
-
-</details>
+### Step C — Link the URL to Nuvra Studio
+You have two ways (pick whichever is easier):
+- **Easiest (In Browser):** Open Nuvra Studio → click **Connections & Server** in the bottom-left sidebar → paste your Appwrite Function URL → click **Test & Save**.
+- **For Production Builds (`.env`):** Copy `.env.example` to `.env` in the project root and set:
+  ```env
+  VITE_APPWRITE_FUNCTION_URL=https://your-function-domain.appwrite.global
+  ```
 
 ---
 
-<h2 id="api-reference">API Reference (Optional cPanel Sync)</h2>
+## 🌍 Option 3: Publish the Website Online
+
+Since Nuvra Studio builds into pure static files (`dist/`), you can host it anywhere for free:
+
+### Vercel / Netlify / Cloudflare Pages
+1. Import this repository into Vercel, Netlify, or Cloudflare Pages.
+2. Use these exact build settings:
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+   - **Node Version:** `20` or higher
+3. Add **`VITE_APPWRITE_FUNCTION_URL`** in the hosting dashboard's **Environment Variables** section.
+4. Make sure your published URL (e.g. `https://my-nuvra.vercel.app`) is listed in your Appwrite Function's **`ALLOWED_ORIGIN`** variable!
+
+### Appwrite Sites / Static Hosting
+Run locally:
+```bash
+npm run build
+```
+Upload the generated `dist/` folder to Appwrite Sites, GitHub Pages, or any static host.
+
+---
+
+## 🗄 Option 4: Optional cPanel PHP + MySQL Sync
+
+Want users to **register/log in**, **upload & crop profile photos**, **sync chats across laptop & phone**, store up to **50 MB file attachments**, and save their **own pool of NVIDIA API keys** in a MySQL database without touching a VPS or SSH?
+
+1. Upload everything inside **`backend/cpanel-php-api/`** to a folder on your cPanel hosting (e.g. `public_html/nuvra-api/`).
+2. In cPanel → **MySQL Databases**, create one database + user with **All Privileges**.
+3. Copy `config.example.php` to `config.php` inside that folder and fill in your `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, and `ALLOWED_ORIGIN`.
+4. Open `https://yourdomain.com/nuvra-api/index.php?action=health` in your browser — it automatically initializes the database tables safely on first run!
+5. Add that URL inside Nuvra Studio (**Connections & Server → cPanel Sync URL**) or via `VITE_CPANEL_API_URL` in `.env`, and set `CPANEL_API_URL` in your Appwrite Function so the backend proxy can fetch each logged-in user's rotating NVIDIA keys securely.
+
+👉 Full zero-SSH PHP walkthrough: [`backend/cpanel-php-api/README.md`](./backend/cpanel-php-api/README.md)
+👉 Full Appwrite Function documentation: [`backend/appwrite-function/README.md`](./backend/appwrite-function/README.md)
+
+---
+
+## 🧯 Beginner Troubleshooting & FAQ
 
 <details>
-<summary><strong>View all 13 REST endpoints</strong></summary>
+<summary><strong>1. The app says "Preview Mode" — why isn't it calling real NVIDIA models yet?</strong></summary>
 
-| Method | Endpoint | Auth | Description |
-| --- | --- | :---: | --- |
-| `GET` | `/health` | Public | Health check (`{ ok: true, service }`) |
-| `POST` | `/auth/register` | Public | Register a new account and return a bearer token |
-| `POST` | `/auth/login` | Public | Authenticate and issue a session token |
-| `POST` | `/auth/logout` | Bearer | Revoke the active session token |
-| `GET` | `/auth/me` | Bearer | Fetch current authenticated user |
-| `PUT` | `/auth/profile` | Bearer | Update display name and hex avatar color |
-| `PUT` | `/auth/password` | Bearer | Rotate password (verifies current password) |
-| `GET` | `/sync/state` | Bearer | Pull latest synced workspace snapshot |
-| `PUT` | `/sync/state` | Bearer | Save merged workspace snapshot (chats, prompts, skills) |
-| `GET` | `/uploads` | Bearer | List uploaded files for the current user |
-| `POST` | `/uploads` | Bearer | Upload a file (`multipart/form-data`, field `file`) |
-| `GET` / `DELETE` | `/uploads/{id}` | Bearer | Download or delete an owned upload |
+Preview Mode appears when `VITE_APPWRITE_FUNCTION_URL` (or the URL in **Connections & Server**) is empty. Deploy `backend/appwrite-function/` once, paste its URL into **Connections & Server**, and make sure you either set `NVIDIA_API_KEY` on the Appwrite Function or added your personal `nvapi-...` key in **Account Settings**.
+</details>
 
+<details>
+<summary><strong>2. I see a CORS error or 403 Forbidden from Appwrite</strong></summary>
+
+Check two things in your Appwrite Console:
+1. Under **Function Settings → Environment Variables**, confirm `ALLOWED_ORIGIN` matches your exact browser origin (no trailing slash, e.g. `https://myapp.vercel.app`).
+2. Under **Function Settings → Execute Access**, confirm **`Any`** is enabled.
+</details>
+
+<details>
+<summary><strong>3. What happens when an NVIDIA key hits rate limit (429) or expires (401)?</strong></summary>
+
+If you added multiple keys inside **Account → NVIDIA API Key Pool**, Nuvra Studio automatically rotates to the next standby key during the request—even mid-failover—without forcing you to retype your prompt.
+</details>
+
+<details>
+<summary><strong>4. Does Web Search cost money or need a Google/Bing API key?</strong></summary>
+
+No. Web Search uses **DuckDuckGo + Wikipedia** through the Appwrite proxy completely free of charge. Leave **Web · Auto** enabled so the AI only searches the internet when fresh facts are actually needed.
+</details>
+
+<details>
+<summary><strong>5. Can I install Nuvra Studio on my phone or desktop like a real app?</strong></summary>
+
+Yes! Open your deployed site in Chrome, Edge, or Safari and tap **Install App** (or **Add to Home Screen** on iOS). Nuvra Studio includes a full PWA manifest and service worker.
 </details>
 
 ---
 
-## Project Structure
+## 📁 Project Architecture
 
 ```text
-nuvra/
-├── backend/
-│   ├── appwrite-function/          # Zero-dep Node.js Appwrite Function proxy for NVIDIA NIM
-│   │   ├── src/main.js
-│   │   ├── package.json
-│   │   └── README.md
-│   └── cpanel-php-api/             # Optional PHP 8.1+ PDO / MySQL auth, sync & upload API
-│       ├── index.php
-│       ├── schema.sql
-│       ├── config.example.php
-│       ├── .htaccess
-│       ├── uploads/.htaccess       # Blocks direct script execution in uploads/
-│       └── README.md
-├── docs/
-│   └── banner.svg                  # README hero banner
 ├── src/
-│   ├── components/                 # Sidebar, ChatComposer, MessageItem, ArtifactPanel, Modals
+│   ├── components/
+│   │   ├── ChatComposer.tsx        # Modes, Effort, Quick Prompt Picker, Web Auto, OCR, Voice, Attachments
+│   │   ├── MessageItem.tsx         # Collapsible Web Sources, Reasoning Traces, Stream Recovery UI
+│   │   ├── FlashcardDeckPreview.tsx# Interactive ChatGPT-style study flashcards with mastery tracking
+│   │   ├── QuestionPromptCard.tsx  # Interactive single/multi/text clarifying forms sent by AI
+│   │   ├── ArtifactPanel.tsx       # Split-pane live preview (HTML/TSX/SVG/Mermaid/Slides/Docs/CSV)
+│   │   ├── AccountModal.tsx        # User profile, avatar crop/upload, & Multi-Key NVIDIA Vault
+│   │   ├── SkillLibraryModal.tsx   # 67 Hermes Skills + SKILL.md importer
+│   │   └── PromptLibraryModal.tsx  # Built-in & custom prompt templates manager
 │   ├── data/
-│   │   ├── models.ts               # Curated NVIDIA NIM models, modes, effort & prompt templates
-│   │   ├── hermesSkills.ts         # Hermes Skills registry (67 skills, 6 pre-installed)
-│   │   └── skills/                 # Modular skill catalogs across 8 categories
-│   ├── services/                   # appwriteClient, cpanelSyncClient (+ unit tests)
-│   ├── types/                      # Shared TypeScript interfaces
-│   ├── utils/                      # chatStorage, messageParser, skillParser (+ unit tests)
-│   ├── App.tsx
-│   ├── main.tsx
-│   └── index.css
-├── .env.example
-├── index.html
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+│   │   ├── models.ts               # NVIDIA NIM models, Effort/Mode definitions, Prompt Templates
+│   │   └── hermesSkills.ts         # 67 curated Hermes Skills
+│   ├── services/                   # Appwrite proxy client, cPanel PHP sync client, client exports
+│   └── utils/                      # Context compaction, web search, stream recovery, OCR, avatar crop
+├── backend/
+│   ├── appwrite-function/          # Zero-dependency Node.js proxy + DDG/Wikipedia search + key failover
+│   └── cpanel-php-api/             # Optional PHP 8 + MySQL auth, sync, avatar & 50MB attachment backend
+├── docs/                           # README banner and workspace showcase SVGs
+└── public/                         # PWA manifest, service worker & static assets
 ```
 
 ---
 
-## Security Highlights
+## 🧪 Verification & Tests
 
-- **Strict secret boundary** — `NVIDIA_API_KEY` stays strictly inside Appwrite Function environment variables; `config.php` and `.env*` are gitignored.
-- **CORS &amp; proxy hardening** — The Appwrite proxy enforces `ALLOWED_ORIGIN` and optional `X-Proxy-Secret`; the cPanel API uses an explicit origin allowlist (never `*` on authenticated endpoints).
-- **Sandboxed artifact rendering** — Previewed HTML/SVG artifacts render inside an isolated `iframe` with `sandbox="allow-scripts"` (no `allow-same-origin`).
-- **Hardened PHP backend** — Non-emulated PDO prepared statements, `bcrypt` password hashing, `random_bytes(32)` tokens stored as SHA-256 hashes, extension + `finfo` MIME validation, `realpath` traversal checks, and `uploads/.htaccess` protection.
+Run type checks, unit tests, and the production build anytime:
 
----
-
-## Roadmap
-
-- [ ] Native SSE token streaming inside the bundled `backend/appwrite-function` proxy (the frontend SSE parser is already built in)
-- [ ] Optional `X-Proxy-Secret` header input and vision payload forwarding for image attachments
-- [ ] Additional OpenAI-compatible provider presets alongside NVIDIA NIM
-- [ ] Conversation folders / tags and JSON workspace import/export
-- [ ] Full UI internationalization (English / Bahasa Indonesia toggle)
+```bash
+npm run lint
+npm run build
+node --check backend/appwrite-function/src/main.js
+node --test backend/appwrite-function/src/main.test.mjs
+npx tsx --test src/utils/*.test.ts src/services/*.test.ts
+```
 
 ---
 
-<h2 id="contributing">Contributing</h2>
+## 📄 License
 
-Contributions, bug reports, and new `SKILL.md` submissions are welcome!
-
-1. Fork the repository and create a feature branch (`git checkout -b feat/your-feature`).
-2. Keep changes focused and verify locally:
-   ```bash
-   npm run lint
-   npm run build
-   npx tsx --test src/utils/*.test.ts src/services/*.test.ts
-   ```
-3. Open a Pull Request describing the change and why it helps.
-
-## License
-
-Released under the [Apache License 2.0](./LICENSE) — see [NOTICE](./NOTICE) for required attribution details. Third-party skill references remain credited to their respective authors and ecosystems (such as Hermes Agent and NVIDIA) and are subject to their original upstream licenses.
-
----
-
-<div align="center">
-  Built by <a href="https://github.com/UDIN-K"><strong>@UDIN-K</strong></a> &nbsp;&middot;&nbsp; If Nuvra Studio is useful to you, consider dropping a <strong>&#11088;</strong> on GitHub.<br /><br />
-  <a href="#top"><sub>Back to top &uarr;</sub></a>
-</div>
+Released under the [MIT License](./LICENSE).

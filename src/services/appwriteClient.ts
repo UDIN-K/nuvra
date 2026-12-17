@@ -1146,13 +1146,13 @@ export function resolveEffectiveInferenceConfig(
       };
     case 'high':
       return {
-        maxTokens: Math.max(maxTokens, 4096),
+        maxTokens: Math.max(maxTokens, 8192),
         temperature: Math.min(temperature, 0.5),
         forceThinking: true,
       };
     case 'max':
       return {
-        maxTokens: Math.max(maxTokens, 8192),
+        maxTokens: Math.max(maxTokens, 16384),
         temperature: Math.min(temperature, 0.4),
         forceThinking: true,
       };

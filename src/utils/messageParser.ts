@@ -1,5 +1,10 @@
 import type { ArtifactItem } from '../types/chat';
+import {
+  extractFlashcardDeckTitle,
+  looksLikeFlashcardDeckJson,
+} from './flashcards';
 import { isReactComponentArtifact, isReactPreviewLanguage } from './jsxPreview';
+import { looksLikeQuestionPromptJson } from './questionPrompt';
 
 export interface ParsedThinkResult {
   reasoning: string;
@@ -74,6 +79,7 @@ const PREVIEWABLE_LANGUAGES = new Set([
   'slides',
   'slide',
   'csv',
+  'flashcards',
 ]);
 
 function looksLikeSvg(code: string): boolean {
@@ -142,6 +148,30 @@ export function normalizeArtifactLanguage(rawLang: string, code: string): string
   if (cleaned === 'tsx' || cleaned === 'react-ts' || cleaned === 'typescriptreact') {
     return 'tsx';
   }
+  if (
+    cleaned === 'flashcards' ||
+    cleaned === 'flashcard' ||
+    cleaned === 'anki' ||
+    cleaned === 'study-cards'
+  ) {
+    return 'flashcards';
+  }
+  if (
+    cleaned === 'questions' ||
+    cleaned === 'question' ||
+    cleaned === 'ask_user' ||
+    cleaned === 'ask-user' ||
+    cleaned === 'questionnaire' ||
+    cleaned === 'clarify'
+  ) {
+    return 'questions';
+  }
+  if (cleaned === 'json' && looksLikeFlashcardDeckJson(code)) {
+    return 'flashcards';
+  }
+  if (cleaned === 'json' && looksLikeQuestionPromptJson(code)) {
+    return 'questions';
+  }
   if (cleaned === 'xml' && looksLikeSvg(code)) {
     return 'svg';
   }
@@ -149,6 +179,8 @@ export function normalizeArtifactLanguage(rawLang: string, code: string): string
     if (looksLikeSvg(code)) return 'svg';
     if (looksLikeHtml(code)) return 'html';
     if (looksLikeMermaid(code)) return 'mermaid';
+    if (looksLikeFlashcardDeckJson(code)) return 'flashcards';
+    if (looksLikeQuestionPromptJson(code)) return 'questions';
     return 'text';
   }
   return cleaned;
@@ -216,6 +248,13 @@ function inferArtifactTitle(lang: string, code: string, index: number, meta?: st
   if (lang === 'slides' || lang === 'slide') {
     const hMatch = code.match(/^#{1,2}\s+(.+)$/m);
     return hMatch?.[1]?.trim().slice(0, 60) || `Slide Deck ${index}`;
+  }
+  if (lang === 'flashcards') {
+    return (
+      extractFlashcardDeckTitle(code) ||
+      extractTitleFromMeta(meta) ||
+      `Flashcards ${index}`
+    );
   }
   if (lang === 'csv') {
     return extractTitleFromMeta(meta) || `Spreadsheet ${index}`;
@@ -312,6 +351,7 @@ export function extractArtifacts(markdown: string, messageId: string): ArtifactI
   let index = 0;
 
   for (const entry of codeEntries) {
+    if (entry.lang === 'questions') continue;
     const lineCount = entry.code ? entry.code.split('\n').length : 0;
     const isPreviewable = isArtifactPreviewable(entry.lang, entry.code);
 

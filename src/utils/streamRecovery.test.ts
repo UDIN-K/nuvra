@@ -269,7 +269,7 @@ test('buildAutoResumePlan transitions cleanly from thinking to wrap-up and answe
   });
   assert.equal(thinkPlan.phase, 'thinking');
   assert.equal(thinkPlan.extendedThinking, true);
-  assert.match(thinkPlan.statusLabel, /resuming thinking \(2\/5\)/i);
+  assert.match(thinkPlan.statusLabel, /resuming thinking \(2\/7\)/i);
 
   const wrapPlan = buildAutoResumePlan({
     baseMessages: BASE_HISTORY,
@@ -298,8 +298,25 @@ test('buildAutoResumePlan transitions cleanly from thinking to wrap-up and answe
     reason: 'truncated',
   });
   assert.equal(answerPlan.phase, 'answering');
+  assert.equal(answerPlan.effortLevel, 'high');
   assert.equal(answerPlan.extendedThinking, false);
-  assert.match(answerPlan.statusLabel, /continuing answer \(3\/5\)/i);
+  assert.match(answerPlan.statusLabel, /continuing answer \(3\/7\)/i);
+
+  const maxLengthPlan = buildAutoResumePlan({
+    baseMessages: BASE_HISTORY,
+    baseSystemPrompt: 'Be helpful.',
+    baseEffort: 'max',
+    baseExtendedThinking: true,
+    reasoningMode: 'toggle',
+    accumulatedReasoning: '',
+    accumulatedAnswer: 'Part 1 of a very long architecture guide...',
+    attempt: 3,
+    reason: 'length',
+  });
+  assert.equal(maxLengthPlan.phase, 'answering');
+  assert.equal(maxLengthPlan.effortLevel, 'max');
+  assert.equal(maxLengthPlan.extendedThinking, false);
+  assert.match(maxLengthPlan.statusLabel, /chunk limit reached.*\(4\/7\)/i);
 });
 
 test('sleepAbortable rejects promptly when signal aborts', async () => {

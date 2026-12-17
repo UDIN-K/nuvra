@@ -214,6 +214,18 @@ test('computeModelSwitchPatch auto-adjusts thinking and maxTokens cleanly', () =
   assert.equal(toVisionOnly.extendedThinking, false);
   assert.equal(toVisionOnly.maxTokens, 2048);
   assert.ok(toVisionOnly.summary.includes('Vision'));
+
+  const highToR1 = computeModelSwitchPatch(
+    { extendedThinking: false, maxTokens: 2048, effortLevel: 'high' },
+    'deepseek-ai/deepseek-r1'
+  );
+  assert.equal(highToR1.maxTokens, 8192);
+
+  const maxToR1 = computeModelSwitchPatch(
+    { extendedThinking: false, maxTokens: 4096, effortLevel: 'max' },
+    'deepseek-ai/deepseek-r1'
+  );
+  assert.equal(maxToR1.maxTokens, 16384);
 });
 
 test('buildReasoningPayloadExtras emits exact protocol-specific parameters', () => {

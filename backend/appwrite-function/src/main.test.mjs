@@ -477,3 +477,38 @@ test('handler POST / uses user key first, fails over on 429, blocks default when
     }
   );
 });
+
+test('chat proxy forwards high max_tokens up to 32768 and clamps larger values', async () => {
+  const seenMaxTokens = [];
+  await withMockedEnvAndFetch(
+    { NVIDIA_API_KEY: 'nvapi-server-high-task-test-key' },
+    async (_url, init) => {
+      const parsed = JSON.parse(init.body);
+      seenMaxTokens.push(parsed.max_tokens);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+    async () => {
+      for (const requested of [16384, 32768, 65536]) {
+        const out = await handler({
+          req: {
+            method: 'POST',
+            headers: {},
+            body: {
+              messages: [{ role: 'user', content: 'Build full app' }],
+              max_tokens: requested,
+              stream: false,
+            },
+          },
+          res: createMockRes(),
+          log: () => {},
+          error: () => {},
+        });
+        assert.equal(out.status, 200);
+      }
+      assert.deepEqual(seenMaxTokens, [16384, 32768, 32768]);
+    }
+  );
+});

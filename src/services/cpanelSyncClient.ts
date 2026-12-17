@@ -13,10 +13,12 @@ import {
   MAX_UPLOAD_FILE_BYTES,
   MAX_UPLOAD_LABEL,
 } from '../utils/documentHelpers';
+import { isSafeAvatarUrl } from '../utils/avatarImage';
 
 export const LOCAL_USERS_STORAGE_KEY = 'nuvra_studio_local_users_v1';
 export const LOCAL_USER_SYNC_PREFIX = 'nuvra_studio_user_sync_v1_';
 export const LOCAL_USER_API_KEYS_PREFIX = 'nuvra_studio_user_api_keys_v1_';
+export const LOCAL_USER_AVATAR_PREFIX = 'nuvra_studio_user_avatar_v1_';
 
 export const AVATAR_COLORS = [
   '#059669',
@@ -68,6 +70,36 @@ function getBrowserStorage(override?: StorageLike): StorageLike | null {
     // Ignore unavailable storage
   }
   return null;
+}
+
+function getCachedUserAvatar(userId: string, storage?: StorageLike): string | undefined {
+  const store = getBrowserStorage(storage);
+  if (!store || !userId) return undefined;
+  try {
+    const raw = store.getItem(`${LOCAL_USER_AVATAR_PREFIX}${userId}`);
+    return raw && isSafeAvatarUrl(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveCachedUserAvatar(
+  userId: string,
+  avatarUrl: string | undefined,
+  storage?: StorageLike
+): void {
+  const store = getBrowserStorage(storage);
+  if (!store || !userId) return;
+  try {
+    const key = `${LOCAL_USER_AVATAR_PREFIX}${userId}`;
+    if (avatarUrl && isSafeAvatarUrl(avatarUrl)) {
+      store.setItem(key, avatarUrl);
+    } else {
+      store.removeItem(key);
+    }
+  } catch {
+    // Ignore quota failures
+  }
 }
 
 export function getUserInitials(name: string): string {
@@ -437,11 +469,18 @@ export async function loginUser(
       if (!typed.token || !typed.user) {
         return { ok: false, error: 'cPanel API returned an incomplete auth session.' };
       }
+      const hydratedAvatar =
+        typed.user.avatarUrl && isSafeAvatarUrl(typed.user.avatarUrl)
+          ? typed.user.avatarUrl
+          : getCachedUserAvatar(typed.user.id, storage);
       return {
         ok: true,
         session: {
           token: typed.token,
-          user: typed.user,
+          user: {
+            ...typed.user,
+            ...(hydratedAvatar ? { avatarUrl: hydratedAvatar } : {}),
+          },
           source: 'cpanel-api',
         },
       };
@@ -500,7 +539,7 @@ export async function loginDemoAccount(
 export async function updateUserProfile(
   config: CpanelSyncConfig,
   session: AuthSession,
-  patch: { name: string; avatarColor: string },
+  patch: { name: string; avatarColor: string; avatarUrl?: string | null },
   storage?: StorageLike
 ): Promise<{ ok: boolean; session?: AuthSession; error?: string }> {
   const cleanName = patch.name.trim();
@@ -508,11 +547,36 @@ export async function updateUserProfile(
     return { ok: false, error: 'Display name must be at least 2 characters.' };
   }
 
+  let nextAvatarUrl: string | undefined = session.user.avatarUrl;
+  if (patch.avatarUrl === null) {
+    nextAvatarUrl = undefined;
+  } else if (typeof patch.avatarUrl === 'string') {
+    const trimmedUrl = patch.avatarUrl.trim();
+    if (!trimmedUrl) {
+      nextAvatarUrl = undefined;
+    } else if (!isSafeAvatarUrl(trimmedUrl)) {
+      return {
+        ok: false,
+        error: 'Format foto profil tidak valid. Gunakan JPG, PNG, atau WebP.',
+      };
+    } else {
+      nextAvatarUrl = trimmedUrl;
+    }
+  }
+
   if (config.mode === 'cpanel-api') {
     const cfgCheck = validateCpanelConfig(config);
     if (!cfgCheck.valid) return { ok: false, error: cfgCheck.error };
 
     try {
+      const payload: Record<string, unknown> = {
+        name: cleanName,
+        avatarColor: patch.avatarColor,
+      };
+      if (patch.avatarUrl !== undefined) {
+        payload.avatarUrl = nextAvatarUrl ?? null;
+      }
+
       const res = await fetch(buildCpanelEndpoint(config.apiBaseUrl, '/auth/profile'), {
         method: 'PUT',
         headers: {
@@ -520,7 +584,7 @@ export async function updateUserProfile(
           Accept: 'application/json',
           Authorization: `Bearer ${session.token}`,
         },
-        body: JSON.stringify({ name: cleanName, avatarColor: patch.avatarColor }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -531,10 +595,18 @@ export async function updateUserProfile(
             `Profile update failed (HTTP ${res.status}).`,
         };
       }
-      const nextUser: UserAccount = (data as { user?: UserAccount }).user || {
-        ...session.user,
-        name: cleanName,
-        avatarColor: patch.avatarColor,
+      saveCachedUserAvatar(session.user.id, nextAvatarUrl, storage);
+      const serverUser = (data as { user?: UserAccount }).user;
+      const nextUser: UserAccount = {
+        ...(serverUser || session.user),
+        name: serverUser?.name || cleanName,
+        avatarColor: serverUser?.avatarColor || patch.avatarColor,
+        avatarUrl:
+          patch.avatarUrl === null
+            ? undefined
+            : serverUser?.avatarUrl && isSafeAvatarUrl(serverUser.avatarUrl)
+            ? serverUser.avatarUrl
+            : nextAvatarUrl,
       };
       return { ok: true, session: { ...session, user: nextUser } };
     } catch (err) {
@@ -551,11 +623,13 @@ export async function updateUserProfile(
     ...session.user,
     name: cleanName,
     avatarColor: patch.avatarColor,
+    avatarUrl: nextAvatarUrl,
   };
   if (idx >= 0) {
     users[idx] = { ...users[idx], user: updatedUser };
     saveLocalUsers(users, storage);
   }
+  saveCachedUserAvatar(session.user.id, nextAvatarUrl, storage);
   return { ok: true, session: { ...session, user: updatedUser } };
 }
 

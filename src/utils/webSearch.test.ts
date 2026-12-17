@@ -173,6 +173,8 @@ test('decideAutoWebSearch triggers on fresh/explicit/volatile ID & EN prompts an
   assert.equal(decideAutoWebSearch('tolong cariin dokumentasi vite 8'), true);
   assert.equal(decideAutoWebSearch('cari di web tentang jadwal liga inggris'), true);
   assert.equal(decideAutoWebSearch('what is the latest Vite release in 2026?'), true);
+  assert.equal(decideAutoWebSearch('spesifikasi samsung galaxy s25 ultra'), true);
+  assert.equal(decideAutoWebSearch('cek fakta berita kenaikan ump 2026'), true);
   assert.equal(decideAutoWebSearch('bitcoin price today'), true);
   assert.equal(decideAutoWebSearch('quantum computing overview', { aiMode: 'research' }), true);
 

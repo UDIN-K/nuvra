@@ -10,6 +10,7 @@ import {
   GitBranch,
   Globe,
   Image as ImageIcon,
+  Layers,
   Maximize2,
   PanelRightOpen,
   Presentation,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ArtifactItem } from '../types/chat';
 import {
+  normalizeArtifactLanguage,
   parseMarkdownBlocks,
   tokenizeInlineMarkdown,
   VISUAL_PREVIEW_LANGUAGES,
@@ -24,11 +26,14 @@ import {
 import { ArtifactPreviewFrame } from './ArtifactPreviewFrame';
 import { HighlightedCode } from './HighlightedCode';
 import { MathFormula } from './MathFormula';
+import { QuestionPromptCard } from './QuestionPromptCard';
 
 interface MarkdownRendererProps {
   content: string;
   artifacts?: ArtifactItem[];
   onOpenArtifact?: (artifact: ArtifactItem) => void;
+  onSubmitQuestionAnswers?: (formattedReply: string) => void;
+  questionFormSubmitted?: boolean;
   isStreaming?: boolean;
   theme?: 'light' | 'dark';
   /** Prevents nested inline artifact frames when rendering a document/markdown artifact preview. */
@@ -39,6 +44,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   artifacts = [],
   onOpenArtifact,
+  onSubmitQuestionAnswers,
+  questionFormSubmitted = false,
   isStreaming = false,
   theme = 'light',
   disableInlineArtifacts = false,
@@ -157,6 +164,20 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
         }
 
         if (block.type === 'code') {
+          const normalizedLang = normalizeArtifactLanguage(block.language, block.code);
+          if (!disableInlineArtifacts && normalizedLang === 'questions') {
+            return (
+              <QuestionPromptCard
+                key={idx}
+                rawContent={block.code}
+                isComplete={block.isComplete !== false}
+                isStreaming={isStreaming}
+                isSubmitted={questionFormSubmitted}
+                onSubmitAnswers={onSubmitQuestionAnswers}
+              />
+            );
+          }
+
           const matchingArtifact = disableInlineArtifacts
             ? undefined
             : artifacts.find((a) => a.blockIndex === idx) ||
@@ -197,6 +218,7 @@ function getArtifactIcon(lang: string): React.FC<{ className?: string }> {
   if (lang === 'svg') return ImageIcon;
   if (lang === 'mermaid') return GitBranch;
   if (lang === 'slides' || lang === 'slide') return Presentation;
+  if (lang === 'flashcards') return Layers;
   if (lang === 'csv') return FileSpreadsheet;
   if (lang === 'json') return Braces;
   if (lang === 'document' || lang === 'markdown' || lang === 'md') return FileText;

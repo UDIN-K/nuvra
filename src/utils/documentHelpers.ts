@@ -1,4 +1,8 @@
 import { parseMarkdownBlocks, type MarkdownBlock } from './messageParser';
+import {
+  looksLikeFlashcardDeckJson,
+  parseFlashcardsContent,
+} from './flashcards';
 
 export type ExportFormat = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'pptx' | 'md';
 export type DocumentFormat = 'pdf' | 'docx' | 'xlsx' | 'pptx';
@@ -392,6 +396,28 @@ export function extractTablesFromMarkdown(
     }
   }
 
+  if (
+    rawLanguage === 'flashcards' ||
+    rawLanguage === 'flashcard' ||
+    rawLanguage === 'anki'
+  ) {
+    const deck = parseFlashcardsContent(markdown);
+    if (deck.cards.length > 0) {
+      tables.push({
+        name: sanitizeSheetName(deck.title || 'Flashcards', usedNames, 1),
+        headers: ['Card #', 'Topic / Tag', 'Front (Question)', 'Back (Answer)', 'Hint'],
+        rows: deck.cards.map((card, idx) => [
+          String(idx + 1),
+          card.tag || deck.topic || '',
+          card.front,
+          card.back,
+          card.hint || '',
+        ]),
+      });
+      return tables;
+    }
+  }
+
   const blocks = parseMarkdownBlocks(markdown);
   let lastHeading = '';
 
@@ -416,6 +442,29 @@ export function extractTablesFromMarkdown(
           name: sanitizeSheetName(lastHeading || `CSV ${tables.length + 1}`, usedNames, tables.length + 1),
           headers,
           rows,
+        });
+      }
+      continue;
+    }
+    if (
+      block.type === 'code' &&
+      (block.language === 'flashcards' ||
+        block.language === 'flashcard' ||
+        block.language === 'anki' ||
+        (block.language === 'json' && looksLikeFlashcardDeckJson(block.code)))
+    ) {
+      const deck = parseFlashcardsContent(block.code);
+      if (deck.cards.length > 0) {
+        tables.push({
+          name: sanitizeSheetName(deck.title || lastHeading || `Flashcards ${tables.length + 1}`, usedNames, tables.length + 1),
+          headers: ['Card #', 'Topic / Tag', 'Front (Question)', 'Back (Answer)', 'Hint'],
+          rows: deck.cards.map((card, idx) => [
+            String(idx + 1),
+            card.tag || deck.topic || '',
+            card.front,
+            card.back,
+            card.hint || '',
+          ]),
         });
       }
       continue;
@@ -466,7 +515,7 @@ function tryJsonToTable(raw: string): { headers: string[]; rows: string[][] } | 
  */
 export function unwrapDocumentMarkdown(input: string): {
   markdown: string;
-  detectedType?: 'csv' | 'slides' | 'document' | 'html' | 'svg';
+  detectedType?: 'csv' | 'slides' | 'document' | 'html' | 'svg' | 'flashcards';
 } {
   const trimmed = input.trim();
   const singleFence = trimmed.match(/^```([a-zA-Z0-9_-]+)\n([\s\S]*?)\n```$/);
@@ -481,6 +530,9 @@ export function unwrapDocumentMarkdown(input: string): {
     }
     if (lang === 'csv') {
       return { markdown: inner, detectedType: 'csv' };
+    }
+    if (lang === 'flashcards' || lang === 'flashcard' || lang === 'anki') {
+      return { markdown: inner, detectedType: 'flashcards' };
     }
     if (lang === 'html' || lang === 'htm') {
       return { markdown: inner, detectedType: 'html' };

@@ -25,6 +25,7 @@ import {
   isReactPreviewLanguage,
   prepareCompiledJsxForSandbox,
 } from '../utils/jsxPreview';
+import { FlashcardDeckPreview } from './FlashcardDeckPreview';
 
 export type PreviewViewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -73,6 +74,7 @@ export const ArtifactPreviewFrame: React.FC<ArtifactPreviewFrameProps> = ({
   const isSvg = lang === 'svg';
   const isMermaid = lang === 'mermaid';
   const isSlides = lang === 'slides' || lang === 'slide';
+  const isFlashcards = lang === 'flashcards';
   const isCsv = lang === 'csv';
   const isJson = lang === 'json';
 
@@ -129,6 +131,16 @@ export const ArtifactPreviewFrame: React.FC<ArtifactPreviewFrameProps> = ({
 
   if (isSlides) {
     return <SlidesPreview artifact={artifact} mode={mode} />;
+  }
+
+  if (isFlashcards) {
+    return (
+      <FlashcardDeckPreview
+        artifact={artifact}
+        mode={mode}
+        renderMarkdown={renderMarkdown}
+      />
+    );
   }
 
   if (isCsv) {

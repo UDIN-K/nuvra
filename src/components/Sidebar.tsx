@@ -236,10 +236,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onOpenPromptLibrary();
               onCloseMobile();
             }}
+            title="Pilih contoh perintah siap pakai untuk menulis, belajar, atau coding"
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
           >
             <BookOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-            <span>Prompt library</span>
+            <span>Template Prompt</span>
           </button>
 
           <button
@@ -248,11 +249,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onOpenSkillLibrary();
               onCloseMobile();
             }}
+            title="Tambah keahlian khusus (Skills) agar AI lebih ahli di bidang tertentu"
             className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-200/55 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-300 dark:hover:bg-white/[0.045] dark:hover:text-white whitespace-nowrap"
           >
             <span className="flex items-center gap-2.5">
               <Blocks className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
-              <span>Skill library</span>
+              <span>Keahlian (Skills)</span>
             </span>
             <span className="font-mono text-[11px] font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
               {installedSkillCount}
@@ -387,9 +389,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             aria-label="Close navigation overlay"
             onClick={onCloseMobile}
-            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
+            className="nuvra-backdrop-in fixed inset-0 bg-black/40 backdrop-blur-[2px]"
           />
-          <div className="relative z-50 h-full">{sidebarBody}</div>
+          <div className="nuvra-drawer-in relative z-50 h-full">{sidebarBody}</div>
         </div>
       )}
     </>

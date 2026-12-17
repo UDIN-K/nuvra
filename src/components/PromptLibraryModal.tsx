@@ -90,12 +90,12 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="prompt-library-title"
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div>
@@ -103,10 +103,10 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
               id="prompt-library-title"
               className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
             >
-              Prompt Library
+              Template Prompt Siap Pakai
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Reusable prompt starters and custom system instructions.
+              Pilih contoh perintah siap pakai agar AI langsung paham tugasmu tanpa perlu ngetik dari nol.
             </p>
           </div>
           <div className="flex items-center gap-2">

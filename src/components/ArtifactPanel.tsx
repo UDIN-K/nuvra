@@ -95,6 +95,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
 
   const exportFormats = useMemo<ExportFormat[]>(() => {
     if (lang === 'csv') return ['xlsx', 'csv', 'pdf', 'docx'];
+    if (lang === 'flashcards') return ['csv', 'xlsx', 'pdf', 'docx', 'md'];
     if (lang === 'slides' || lang === 'slide') return ['pptx', 'pdf', 'docx', 'md'];
     if (lang === 'svg' || lang === 'mermaid') return ['pdf'];
     if (lang === 'json') return ['xlsx', 'csv', 'pdf', 'md'];
@@ -134,6 +135,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
       document: 'md',
       slides: 'md',
       slide: 'md',
+      flashcards: 'json',
     };
     const ext = extMap[lang] || 'txt';
     const safeName = artifact.title
@@ -236,11 +238,11 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             type="button"
             onClick={handleCopy}
             aria-label="Copy artifact code"
-            title="Copy code"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            title={copied ? 'Tersalin!' : 'Salin isi kode / teks'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             {copied ? (
-              <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <Check className="nuvra-pop-in h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             ) : (
               <Copy className="h-4 w-4" />
             )}
@@ -279,8 +281,8 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             type="button"
             onClick={handleDownload}
             aria-label="Download raw artifact file"
-            title="Download raw file"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            title="Unduh file asli"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <Download className="h-4 w-4" />
           </button>
@@ -289,8 +291,8 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             type="button"
             onClick={() => setIsFullscreen((f) => !f)}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
-            title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 sm:inline-flex dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            title={isFullscreen ? 'Keluar layar penuh (Esc)' : 'Tampilkan layar penuh'}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 sm:inline-flex dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             {isFullscreen ? (
               <Minimize2 className="h-4 w-4" />
@@ -303,8 +305,8 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close artifact panel"
-            title="Close (Esc)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+            title="Tutup panel pratinjau (Esc)"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>

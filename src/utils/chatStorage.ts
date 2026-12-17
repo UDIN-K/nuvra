@@ -178,9 +178,35 @@ export function loadConversations(): Conversation[] {
               : m
           )
         : [];
+      const rawCompaction = c.compaction;
+      const validCompaction =
+        rawCompaction &&
+        typeof rawCompaction === 'object' &&
+        typeof rawCompaction.summary === 'string' &&
+        rawCompaction.summary.trim().length > 0 &&
+        typeof rawCompaction.compactedUntilMessageId === 'string' &&
+        rawCompaction.compactedUntilMessageId.trim().length > 0
+          ? {
+              summary: rawCompaction.summary,
+              compactedUntilMessageId: rawCompaction.compactedUntilMessageId,
+              compactedMessageCount:
+                typeof rawCompaction.compactedMessageCount === 'number'
+                  ? rawCompaction.compactedMessageCount
+                  : 0,
+              estimatedSavedTokens:
+                typeof rawCompaction.estimatedSavedTokens === 'number'
+                  ? rawCompaction.estimatedSavedTokens
+                  : undefined,
+              updatedAt:
+                typeof rawCompaction.updatedAt === 'number'
+                  ? rawCompaction.updatedAt
+                  : Date.now(),
+            }
+          : undefined;
       return {
         ...createConversation(),
         ...c,
+        compaction: validCompaction,
         webSearchMode,
         webSearchEnabled: webSearchMode !== 'off',
         activeSkillIds: Array.isArray(c.activeSkillIds) ? c.activeSkillIds : [],

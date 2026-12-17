@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 620" width="1280" height="620" role="img" aria-label="Nuvra Studio Features — Dark Mode Reasoning &amp; Prompt Picker, Plus Per-User Multi-Key NVIDIA Vault &amp; Profile Settings">
+  <defs>
+    <linearGradient id="darkBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0D10"/>
+      <stop offset="100%" stop-color="#11151B"/>
+    </linearGradient>
+    <linearGradient id="maxRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="avatarGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <clipPath id="darkClip">
+      <rect x="1" y="1" width="1278" height="618" rx="16"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#darkClip)">
+    <rect width="1280" height="620" fill="url(#darkBg)"/>
+
+    <!-- LEFT COLUMN: Dark Mode Thread + Quick Prompt Popover + Max Rim (x: 32..750) -->
+    <rect x="32" y="28" width="718" height="564" rx="16" fill="#0E1012" stroke="#27272A" stroke-width="1.2"/>
+
+    <!-- Top Strip -->
+    <text x="56" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#F4F4F5">Dark Mode · Deep Reasoning &amp; Context Compaction</text>
+    <text x="726" y="60" text-anchor="end" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">Cold-cache safe · 128K context</text>
+    <line x1="32" y1="76" x2="750" y2="76" stroke="#27272A" stroke-width="1"/>
+
+    <!-- Thought Process Accordion -->
+    <rect x="56" y="92" width="670" height="104" rx="12" fill="#16181D" stroke="#27272A" stroke-width="1"/>
+    <text x="76" y="116" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#34D399">v  Thought process · DeepSeek R1</text>
+    <text x="706" y="116" text-anchor="end" font-family="ui-monospace, monospace" font-size="11" fill="#71717A">418 words</text>
+    <line x1="56" y1="128" x2="726" y2="128" stroke="#27272A" stroke-width="1"/>
+    <text x="76" y="150" font-family="ui-monospace, monospace" font-size="11" fill="#A1A1AA">1. Evaluasi alur failover NVIDIA key saat quota 429 terjadi…</text>
+    <text x="76" y="170" font-family="ui-monospace, monospace" font-size="11" fill="#A1A1AA">2. Simpan checkpoint stream &amp; lanjutkan otomatis tanpa putus.</text>
+
+    <!-- Prompt Templates Popover Preview -->
+    <rect x="56" y="212" width="420" height="224" rx="14" fill="#1A1D21" stroke="#3F3F46" stroke-width="1"/>
+    <text x="74" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#F4F4F5">Template Prompt Siap Pakai</text>
+    <text x="74" y="255" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#A1A1AA">Pilih contoh perintah atau minta AI klarifikasi dulu.</text>
+
+    <rect x="70" y="268" width="392" height="44" rx="10" fill="#064E3B" fill-opacity="0.4" stroke="#10B981" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="86" y="287" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#A7F3D0">Minta AI Klarifikasi Dulu</text>
+    <text x="86" y="303" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#6EE7B7">Ajukan 2–4 pertanyaan interaktif sebelum eksekusi</text>
+
+    <rect x="70" y="320" width="392" height="36" rx="8" fill="#27272A" fill-opacity="0.5"/>
+    <text x="86" y="342" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#E4E4E7">Senior Code Review  ·  Coding</text>
+
+    <rect x="70" y="362" width="392" height="36" rx="8" fill="transparent"/>
+    <text x="86" y="384" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#D4D4D8">Bedah Bug &amp; Solusi (ID)  ·  Coding</text>
+
+    <line x1="70" y1="406" x2="462" y2="406" stroke="#27272A" stroke-width="1"/>
+    <text x="86" y="424" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#34D399">Buka &amp; Kelola Prompt Library -&gt;</text>
+
+    <!-- Mermaid Mini Card Next to Popover -->
+    <rect x="492" y="212" width="234" height="224" rx="14" fill="#16181D" stroke="#27272A" stroke-width="1"/>
+    <text x="510" y="236" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#F4F4F5">Mermaid + PNG Export</text>
+    <rect x="536" y="256" width="146" height="30" rx="7" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+    <text x="609" y="275" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#ECFDF5">User Prompt</text>
+    <line x1="609" y1="286" x2="609" y2="308" stroke="#52525B" stroke-width="1.5"/>
+    <rect x="526" y="308" width="166" height="30" rx="7" fill="#1F242B" stroke="#3F3F46" stroke-width="1"/>
+    <text x="609" y="327" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#E4E4E7">Auto Web Search</text>
+    <line x1="609" y1="338" x2="609" y2="360" stroke="#52525B" stroke-width="1.5"/>
+    <rect x="526" y="360" width="166" height="30" rx="7" fill="#1F242B" stroke="#3F3F46" stroke-width="1"/>
+    <text x="609" y="379" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">Key Failover Stream</text>
+    <text x="609" y="420" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#71717A">Zoom · Light/Dark/Grid · PNG</text>
+
+    <!-- Max Effort Rim Composer in Dark Mode -->
+    <rect x="56" y="454" width="670" height="114" rx="18" fill="none" stroke="url(#maxRim)" stroke-width="2"/>
+    <rect x="58" y="456" width="666" height="110" rx="16" fill="#1A1D21"/>
+    <text x="78" y="484" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#E4E4E7">Audit skema database dan siapkan migrasi yang aman…</text>
+    <line x1="74" y1="504" x2="708" y2="504" stroke="#27272A" stroke-width="1"/>
+
+    <rect x="74" y="514" width="108" height="24" rx="6" fill="#312E81" fill-opacity="0.5"/>
+    <text x="128" y="530" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#A5B4FC">Mode: Agentic</text>
+    <rect x="188" y="514" width="84" height="24" rx="6" fill="#78350F" fill-opacity="0.55"/>
+    <text x="230" y="530" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#FDE68A">Effort: Max</text>
+    <rect x="278" y="514" width="78" height="24" rx="6" fill="#064E3B" fill-opacity="0.55"/>
+    <text x="317" y="530" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#6EE7B7">Web · Auto</text>
+    <rect x="362" y="514" width="68" height="24" rx="6" fill="#064E3B" fill-opacity="0.7"/>
+    <text x="396" y="530" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#A7F3D0">Prompt</text>
+    <text x="668" y="530" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#D4D4D8">DeepSeek R1 v</text>
+    <rect x="680" y="512" width="28" height="28" rx="8" fill="#F4F4F5"/>
+    <path d="M694 532v-12m0 0l-4 4m4-4l4 4" fill="none" stroke="#09090B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- RIGHT COLUMN: Account Avatar & Multi-Key NVIDIA NIM Vault (x: 774..1248) -->
+    <rect x="774" y="28" width="474" height="564" rx="16" fill="#14171C" stroke="#27272A" stroke-width="1.2"/>
+
+    <text x="802" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F4F4F5">Profil &amp; Multi-Key NVIDIA Vault</text>
+    <text x="802" y="82" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#A1A1AA">Simpan foto profil, cloud sync &amp; pool API key pribadi.</text>
+
+    <!-- Profile Avatar Card -->
+    <rect x="802" y="102" width="418" height="114" rx="14" fill="#1A1D24" stroke="#27272A" stroke-width="1"/>
+    <circle cx="848" cy="154" r="28" fill="url(#avatarGrad2)"/>
+    <text x="848" y="162" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">NP</text>
+    <text x="892" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F4F4F5">Nadia Putri</text>
+    <text x="892" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#A1A1AA">nadia@studio.id · Avatar tersimpan</text>
+    <rect x="892" y="174" width="118" height="26" rx="7" fill="#059669"/>
+    <text x="951" y="191" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#FFFFFF">Upload Foto Profil</text>
+    <rect x="1018" y="174" width="94" height="26" rx="7" fill="#27272A"/>
+    <text x="1065" y="191" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#D4D4D8">Crop &amp; Hapus</text>
+
+    <!-- Multi-Key Rotation Vault -->
+    <rect x="802" y="232" width="418" height="196" rx="14" fill="#1A1D24" stroke="#27272A" stroke-width="1"/>
+    <text x="822" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#F4F4F5">Pool API Key NVIDIA NIM (Auto-Failover)</text>
+    <text x="822" y="276" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#A1A1AA">Jika satu key kena limit 429 / error 401, backend otomatis pindah key.</text>
+
+    <rect x="822" y="294" width="378" height="44" rx="10" fill="#064E3B" fill-opacity="0.35" stroke="#10B981" stroke-opacity="0.4" stroke-width="1"/>
+    <text x="838" y="313" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#ECFDF5">Key Utama (Gratis NIM)</text>
+    <text x="838" y="328" font-family="ui-monospace, monospace" font-size="10.5" fill="#6EE7B7">nvapi-••••••••••••••••a91c</text>
+    <text x="1184" y="320" text-anchor="end" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#34D399">ACTIVE</text>
+
+    <rect x="822" y="348" width="378" height="44" rx="10" fill="#14171C" stroke="#27272A" stroke-width="1"/>
+    <text x="838" y="367" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#E4E4E7">Key Cadangan #2</text>
+    <text x="838" y="382" font-family="ui-monospace, monospace" font-size="10.5" fill="#71717A">nvapi-••••••••••••••••f402</text>
+    <text x="1184" y="374" text-anchor="end" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#A1A1AA">STANDBY</text>
+
+    <text x="822" y="414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#34D399">+ Tambah key baru · Tersimpan terisolasi per akun</text>
+
+    <!-- Cloud Sync + Offline / PWA Card -->
+    <rect x="802" y="444" width="418" height="124" rx="14" fill="#1A1D24" stroke="#27272A" stroke-width="1"/>
+    <text x="822" y="470" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#F4F4F5">Sinkronisasi &amp; Hosting Fleksibel</text>
+    <text x="822" y="494" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#D4D4D8">• Preview Mode lokal tanpa backend (coba langsung di browser)</text>
+    <text x="822" y="516" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#D4D4D8">• Proxy Appwrite gratis + Vercel / Netlify / Appwrite Sites</text>
+    <text x="822" y="538" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#D4D4D8">• Opsional cPanel PHP + MySQL sync &amp; PWA install ke HP</text>
+  </g>
+
+  <rect x="1" y="1" width="1278" height="618" rx="16" fill="none" stroke="#27272A" stroke-width="1.5"/>
+</svg>

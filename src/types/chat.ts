@@ -205,6 +205,14 @@ export interface HermesSkill {
   isCustom?: boolean;
 }
 
+export interface ConversationCompaction {
+  summary: string;
+  compactedUntilMessageId: string;
+  compactedMessageCount: number;
+  estimatedSavedTokens?: number;
+  updatedAt: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -220,6 +228,7 @@ export interface Conversation {
   systemPrompt: string;
   temperature: number;
   maxTokens: number;
+  compaction?: ConversationCompaction;
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
@@ -241,6 +250,7 @@ export interface UserAccount {
   email: string;
   role: 'user' | 'admin';
   avatarColor: string;
+  avatarUrl?: string;
   createdAt: number;
 }
 

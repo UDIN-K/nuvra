@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   Check,
   ChevronDown,
   Cloud,
@@ -23,6 +24,8 @@ import {
   testAppwriteConnection,
   type ProxyKeyRoutingInfo,
 } from '../services/appwriteClient';
+import { processAvatarImageFile } from '../utils/avatarImage';
+import { UserAvatar } from './UserAvatar';
 import {
   addUserApiKeys,
   AVATAR_COLORS,
@@ -108,6 +111,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [avatarColor, setAvatarColor] = useState(
     session?.user.avatarColor || AVATAR_COLORS[0]
   );
+  const [avatarUrlDraft, setAvatarUrlDraft] = useState<string | undefined>(
+    session?.user.avatarUrl
+  );
+  const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [profileFeedback, setProfileFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -157,6 +165,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     if (isOpen && session) {
       setDisplayName(session.user.name);
       setAvatarColor(session.user.avatarColor || AVATAR_COLORS[0]);
+      setAvatarUrlDraft(session.user.avatarUrl);
+      setIsProcessingAvatar(false);
       setProfileFeedback(null);
       setPasswordFeedback(null);
       setCurrentPassword('');
@@ -212,6 +222,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   if (!isOpen || !session) return null;
 
+  const handleSelectAvatarFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfileFeedback(null);
+    setIsProcessingAvatar(true);
+    try {
+      const processed = await processAvatarImageFile(file);
+      setAvatarUrlDraft(processed);
+      setProfileFeedback({
+        ok: true,
+        message: 'Foto siap! Klik "Simpan Profil" untuk menerapkan perubahan.',
+      });
+    } catch (err) {
+      setProfileFeedback({
+        ok: false,
+        message:
+          err instanceof Error ? err.message : 'Gagal memproses foto profil.',
+      });
+    } finally {
+      setIsProcessingAvatar(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileFeedback(null);
@@ -219,17 +255,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     const res = await updateUserProfile(syncConfig, session, {
       name: displayName,
       avatarColor,
+      avatarUrl: avatarUrlDraft ?? null,
     });
     setIsSavingProfile(false);
     if (!res.ok || !res.session) {
       setProfileFeedback({
         ok: false,
-        message: res.error || 'Could not update profile.',
+        message: res.error || 'Tidak dapat menyimpan profil.',
       });
       return;
     }
     onUpdateSession(res.session);
-    setProfileFeedback({ ok: true, message: 'Profile updated.' });
+    setProfileFeedback({ ok: true, message: 'Profil & foto berhasil disimpan.' });
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -433,22 +470,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-modal-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <div className="flex min-w-0 items-center gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-semibold text-white"
-              style={{ backgroundColor: avatarColor }}
-              aria-hidden="true"
-            >
-              {getUserInitials(session.user.name)}
-            </div>
+          <div className="flex min-w-0 items-center gap-3.5">
+            <UserAvatar
+              name={displayName || session.user.name}
+              avatarColor={avatarColor}
+              avatarUrl={avatarUrlDraft}
+              sizeClassName="h-11 w-11"
+              textClassName="text-sm"
+              roundedClassName="rounded-xl"
+              className="ring-1 ring-zinc-200 dark:ring-white/10"
+            />
             <div className="min-w-0">
               <h2
                 id="account-modal-title"
@@ -459,8 +498,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
                 {session.user.email} ·{' '}
                 {session.source === 'cpanel-api'
-                  ? 'Cloud synced'
-                  : 'Local account'}
+                  ? 'Tersinkron ke Cloud'
+                  : 'Tersimpan di browser ini'}
               </p>
             </div>
           </div>
@@ -468,8 +507,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close account dialog"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
+            aria-label="Tutup pengaturan akun"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -478,7 +517,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         {/* Navigation Tabs */}
         <div
           role="tablist"
-          aria-label="Account sections"
+          aria-label="Menu pengaturan akun"
           className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-6 pt-2 dark:border-zinc-800"
         >
           <button
@@ -486,14 +525,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'profile'}
             onClick={() => setActiveTab('profile')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'profile'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
             <User className="h-3.5 w-3.5" />
-            <span>Profile</span>
+            <span>Profil &amp; Foto</span>
           </button>
 
           <button
@@ -501,14 +540,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'sync'}
             onClick={() => setActiveTab('sync')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'sync'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
             <Cloud className="h-3.5 w-3.5" />
-            <span>Backup &amp; Sync</span>
+            <span>Backup &amp; Sinkronisasi</span>
           </button>
 
           <button
@@ -516,7 +555,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'developer'}
             onClick={() => setActiveTab('developer')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'developer'
                 ? 'border-emerald-600 text-zinc-950 dark:border-emerald-400 dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -524,7 +563,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           >
             <Code2 className="h-3.5 w-3.5" />
             <span>
-              Developer{apiKeys.filter((k) => k.isActive).length > 0 ? ` (${apiKeys.filter((k) => k.isActive).length})` : ''}
+              Kunci API Pribadi{apiKeys.filter((k) => k.isActive).length > 0 ? ` (${apiKeys.filter((k) => k.isActive).length})` : ''}
             </span>
           </button>
         </div>
@@ -532,15 +571,99 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
           {activeTab === 'profile' && (
-            <div className="space-y-6">
-              <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div key="tab-profile" className="nuvra-tab-in space-y-6">
+              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                Atur foto profil, nama tampilan, warna avatar, dan kata sandi akun kamu.
+              </p>
+
+              <form onSubmit={handleSaveProfile} className="space-y-5">
+                {/* Profile Picture Picker */}
+                <div className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-zinc-900/50">
+                  <div className="relative shrink-0 self-start sm:self-auto">
+                    <UserAvatar
+                      name={displayName || session.user.name}
+                      avatarColor={avatarColor}
+                      avatarUrl={avatarUrlDraft}
+                      sizeClassName="h-20 w-20"
+                      textClassName="text-xl"
+                      roundedClassName="rounded-2xl"
+                      className="ring-2 ring-white shadow-sm dark:ring-zinc-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={isProcessingAvatar}
+                      aria-label="Pilih foto profil baru"
+                      title="Pilih foto profil"
+                      className="absolute -right-1.5 -bottom-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 shadow-sm transition-transform hover:scale-105 hover:text-emerald-700 active:scale-95 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:text-emerald-400"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Foto Profil
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        Unggah gambar (JPG, PNG, atau WebP) untuk mengganti inisial di pojok kanan atas. Foto otomatis dipotong persegi dan diperkecil agar ringan.
+                      </p>
+                    </div>
+
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handleSelectAvatarFile}
+                      className="hidden"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={isProcessingAvatar}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 active:scale-[0.98] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>
+                          {isProcessingAvatar
+                            ? 'Memproses foto…'
+                            : avatarUrlDraft
+                            ? 'Ganti foto'
+                            : 'Pilih foto'}
+                        </span>
+                      </button>
+
+                      {avatarUrlDraft && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarUrlDraft(undefined);
+                            setProfileFeedback({
+                              ok: true,
+                              message:
+                                'Foto dihapus. Klik "Simpan Profil" untuk kembali ke avatar inisial.',
+                            });
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus foto</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="account-display-name"
                       className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
-                      Display name
+                      Nama tampilan
                     </label>
                     <input
                       id="account-display-name"
@@ -555,7 +678,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       htmlFor="account-email-readonly"
                       className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
-                      Email address
+                      Alamat email
                     </label>
                     <input
                       id="account-email-readonly"
@@ -568,9 +691,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
 
                 <div>
-                  <span className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    Avatar accent
+                  <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Warna latar inisial
                   </span>
+                  <p className="mb-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Dipakai saat belum memakai foto profil.
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
                     {AVATAR_COLORS.map((color) => {
                       const selected = avatarColor === color;
@@ -579,9 +705,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           key={color}
                           type="button"
                           onClick={() => setAvatarColor(color)}
-                          aria-label={`Select avatar color ${color}`}
+                          aria-label={`Pilih warna avatar ${color}`}
                           aria-pressed={selected}
-                          className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform ${
+                          className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-transform ${
                             selected
                               ? 'scale-105 border-zinc-900 ring-2 ring-emerald-500/40 dark:border-white'
                               : 'border-transparent hover:scale-105'
@@ -610,19 +736,22 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div>
                   <button
                     type="submit"
-                    disabled={isSavingProfile}
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                    disabled={isSavingProfile || isProcessingAvatar}
+                    className="min-h-[40px] rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition-[background-color,transform] duration-150 hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
                   >
-                    {isSavingProfile ? 'Saving…' : 'Save profile'}
+                    {isSavingProfile ? 'Menyimpan…' : 'Simpan Profil'}
                   </button>
                 </div>
               </form>
 
               <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
-                <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   <Shield className="h-3.5 w-3.5 text-zinc-500" />
-                  <span>Change password</span>
+                  <span>Ganti Kata Sandi</span>
                 </div>
+                <p className="mb-3 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Perbarui kata sandi akun kamu secara berkala agar tetap aman.
+                </p>
 
                 <form onSubmit={handlePasswordSubmit} className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -631,7 +760,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         htmlFor="account-current-pw"
                         className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
                       >
-                        Current password
+                        Kata sandi saat ini
                       </label>
                       <input
                         id="account-current-pw"
@@ -646,7 +775,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         htmlFor="account-new-pw"
                         className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
                       >
-                        New password
+                        Kata sandi baru
                       </label>
                       <input
                         id="account-new-pw"
@@ -661,7 +790,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         htmlFor="account-confirm-pw"
                         className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
                       >
-                        Confirm new
+                        Ulangi sandi baru
                       </label>
                       <input
                         id="account-confirm-pw"
@@ -688,9 +817,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSavingPassword}
-                    className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    className="min-h-[38px] rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
-                    {isSavingPassword ? 'Updating…' : 'Update password'}
+                    {isSavingPassword ? 'Memperbarui…' : 'Perbarui Kata Sandi'}
                   </button>
                 </form>
               </div>
@@ -698,7 +827,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           )}
 
           {activeTab === 'sync' && (
-            <div className="space-y-5">
+            <div key="tab-sync" className="nuvra-tab-in space-y-5">
+              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                Simpan cadangan semua riwayat chat ke file JSON agar aman saat ganti perangkat atau hapus cache browser.
+              </p>
               {/* Saved Workspace Snapshot Metrics */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-zinc-200 px-3.5 py-2.5 dark:border-zinc-800">
@@ -1001,21 +1133,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           )}
 
           {activeTab === 'developer' && (
-            <div className="space-y-5">
+            <div key="tab-developer" className="nuvra-tab-in space-y-5">
               <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
+                <p className="mb-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Opsional: jika tidak diisi, aplikasi tetap berjalan memakai kunci server bawaan. Tambahkan kunci NVIDIA NIM sendiri jika ingin memakai kuota pribadi.
+                </p>
                 {session.source === 'cpanel-api' ? (
                   <span>
                     <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                      Priority routing:
+                      Prioritas otomatis:
                     </strong>{' '}
-                    your active account keys (Primary first) are always used before the default server key, with automatic failover on 401/403/429.
+                    kunci aktif di akunmu (Primary lebih dulu) diprioritaskan sebelum server bawaan, dan otomatis pindah ke kunci cadangan jika limit habis.
                   </span>
                 ) : (
                   <span>
                     <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
-                      Priority routing:
+                      Prioritas otomatis:
                     </strong>{' '}
-                    your active local keys (Primary first) are always used before the default server key, with automatic failover on 401/403/429. Stored locally in this browser.
+                    kunci aktifmu (Primary lebih dulu) diprioritaskan sebelum server bawaan dan otomatis pindah saat limit. Tersimpan aman di browser ini.
                   </span>
                 )}
               </div>
@@ -1383,18 +1518,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               await onSignOut();
               onClose();
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 whitespace-nowrap"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span>Sign out</span>
+            <span>Keluar Akun</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="min-h-[38px] rounded-xl border border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
-            Done
+            Selesai
           </button>
         </div>
       </div>

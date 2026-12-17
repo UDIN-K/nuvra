@@ -152,11 +152,32 @@ test('local fallback handles registration, duplicate rejection, login, profile u
   const updated = await updateUserProfile(
     cfg,
     rightLogin.session!,
-    { name: 'Sari Kusuma', avatarColor: '#2563EB' },
+    {
+      name: 'Sari Kusuma',
+      avatarColor: '#2563EB',
+      avatarUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4',
+    },
     store
   );
   assert.equal(updated.ok, true);
   assert.equal(updated.session?.user.name, 'Sari Kusuma');
+  assert.equal(
+    updated.session?.user.avatarUrl,
+    'data:image/webp;base64,UklGRh4AAABXRUJQVlA4'
+  );
+
+  const cleared = await updateUserProfile(
+    cfg,
+    updated.session!,
+    {
+      name: 'Sari Kusuma',
+      avatarColor: '#2563EB',
+      avatarUrl: null,
+    },
+    store
+  );
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.session?.user.avatarUrl, undefined);
 
   const pwOk = await changeUserPassword(
     cfg,

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUp,
   Blocks,
+  BookOpen,
   Brain,
   Check,
   ChevronDown,
@@ -25,10 +26,16 @@ import {
   SlidersHorizontal,
   Square,
   Terminal,
+  Wand2,
   X,
   Zap,
 } from 'lucide-react';
-import { AI_MODES, EFFORT_LEVELS, RESPONSE_STYLES } from '../data/models';
+import {
+  AI_MODES,
+  EFFORT_LEVELS,
+  PROMPT_TEMPLATES,
+  RESPONSE_STYLES,
+} from '../data/models';
 import {
   canUploadToCpanel,
   uploadUserFile,
@@ -44,6 +51,7 @@ import type {
   ModelCapabilityOverride,
   ModelCapabilityOverrides,
   NvidiaModel,
+  PromptTemplate,
   ResponseStyleId,
   WebSearchMode,
 } from '../types/chat';
@@ -84,6 +92,7 @@ interface ChatComposerProps {
   webSearchMode?: WebSearchMode;
   installedSkills: HermesSkill[];
   activeSkillIds: string[];
+  customPrompts?: PromptTemplate[];
   systemPrompt: string;
   temperature: number;
   maxTokens: number;
@@ -106,6 +115,7 @@ interface ChatComposerProps {
   onToggleActiveSkill: (skillId: string) => void;
   onClearActiveSkills: () => void;
   onOpenSkillLibrary: () => void;
+  onOpenPromptLibrary?: () => void;
   onRefreshModels?: () => void;
   onChangeParams: (params: {
     systemPrompt: string;
@@ -137,6 +147,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   webSearchMode,
   installedSkills,
   activeSkillIds,
+  customPrompts = [],
   systemPrompt,
   temperature,
   maxTokens,
@@ -156,6 +167,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onToggleActiveSkill,
   onClearActiveSkills,
   onOpenSkillLibrary,
+  onOpenPromptLibrary,
   onRefreshModels,
   onChangeParams,
   onSend,
@@ -164,12 +176,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [openMenu, setOpenMenu] = useState<
-    'none' | 'model' | 'style' | 'mode' | 'effort' | 'params' | 'skills'
+    'none' | 'model' | 'style' | 'mode' | 'effort' | 'params' | 'skills' | 'prompts'
   >('none');
   const [modelSearch, setModelSearch] = useState('');
   const [modelFilter, setModelFilter] = useState<'all' | 'reasoning' | 'vision'>('all');
   const [editingCapabilities, setEditingCapabilities] = useState(false);
   const [skillSearch, setSkillSearch] = useState('');
+  const [promptSearch, setPromptSearch] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
@@ -792,6 +805,43 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     );
   }, [installedSkills, skillSearch]);
 
+  const allPrompts = useMemo(
+    () => [...customPrompts, ...PROMPT_TEMPLATES],
+    [customPrompts]
+  );
+
+  const filteredPrompts = useMemo(() => {
+    const q = promptSearch.trim().toLowerCase();
+    if (!q) return allPrompts;
+    return allPrompts.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  }, [allPrompts, promptSearch]);
+
+  const applyPromptTemplate = (tpl: PromptTemplate) => {
+    if (tpl.systemPrompt) {
+      onChangeParams({
+        systemPrompt: tpl.systemPrompt,
+        temperature,
+        maxTokens,
+      });
+    }
+    const existing = text.trim();
+    const shouldAppendExisting =
+      existing.length > 0 && (tpl.prompt.endsWith(': ') || tpl.prompt.endsWith('\n\n'));
+    const nextText = shouldAppendExisting ? `${tpl.prompt}${existing}` : tpl.prompt;
+    setText(nextText);
+    setOpenMenu('none');
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      const len = nextText.length;
+      textareaRef.current?.setSelectionRange(len, len);
+    });
+  };
+
   const canSend =
     (text.trim().length > 0 || attachments.length > 0) &&
     !isGenerating &&
@@ -861,15 +911,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           aria-label="Model parameters"
           className={`absolute left-0 right-0 z-30 max-h-[min(24rem,52dvh)] overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-4 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Inference parameters
-            </h3>
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Pengaturan Lanjutan AI
+              </h3>
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Atur instruksi khusus, kreativitas (Temperature), dan batas panjang jawaban.
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setOpenMenu('none')}
-              aria-label="Close parameters"
-              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              aria-label="Tutup pengaturan lanjutan"
+              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 shrink-0"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -955,6 +1010,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   <option value={4096}>4096</option>
                   <option value={8192}>8192</option>
                   <option value={16384}>16384</option>
+                  <option value={32768}>32768</option>
                 </select>
               </div>
             </div>
@@ -1057,8 +1113,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           aria-label="Choose AI mode"
           className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(20rem,50dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            AI execution mode
+          <div className="px-2.5 py-1.5">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Mode Asisten AI
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              Pilih cara AI mengerjakan tugasmu (umum, cek ulang otomatis, coding, arsitektur, atau riset).
+            </div>
           </div>
           <div className="space-y-0.5">
             {AI_MODES.map((mode) => {
@@ -1119,8 +1180,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           }
           className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(21rem,52dvh)] sm:w-84 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            {modelCapabilities.supportsReasoning ? 'Reasoning effort' : 'Output depth'}
+          <div className="px-2.5 py-1.5">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              {modelCapabilities.supportsReasoning ? 'Kedalaman Berpikir (Effort)' : 'Kedalaman Jawaban'}
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              Low untuk jawaban cepat &amp; singkat; High/Max untuk analisis mendalam dan tugas besar.
+            </div>
           </div>
           <div className="space-y-1">
             {EFFORT_LEVELS.map((lvl) => {
@@ -1217,8 +1283,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           aria-label="Choose response style"
           className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(19rem,48dvh)] sm:w-72 overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            Response style
+          <div className="px-2.5 py-1.5">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Gaya Bahasa Jawaban
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              Ubah nada bicara AI — santai, ringkas, mendetail, formal, atau selalu Bahasa Indonesia.
+            </div>
           </div>
           <div className="space-y-0.5">
             {RESPONSE_STYLES.map((style) => {
@@ -1260,17 +1331,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           aria-label="Toggle active Hermes skills"
           className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(22rem,52dvh)] overflow-y-auto sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
-          <div className="flex items-center justify-between px-2.5 py-1.5">
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              Installed skills
-            </span>
+          <div className="flex items-start justify-between gap-2 px-2.5 py-1.5">
+            <div>
+              <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Keahlian Terpasang (Skills)
+              </span>
+              <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
+                Aktifkan keahlian khusus untuk memberi instruksi tambahan ke AI di chat ini.
+              </span>
+            </div>
             {activeSkills.length > 0 && (
               <button
                 type="button"
                 onClick={onClearActiveSkills}
-                className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                className="shrink-0 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
               >
-                Clear all
+                Matikan semua
               </button>
             )}
           </div>
@@ -1345,13 +1421,128 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
+      {/* Quick Prompt Templates Popover */}
+      {openMenu === 'prompts' && (
+        <div
+          role="dialog"
+          aria-label="Template Prompt Siap Pakai"
+          className={`absolute left-0 right-0 sm:right-auto z-30 max-h-[min(24rem,56dvh)] overflow-y-auto sm:w-84 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
+        >
+          <div className="px-2.5 py-1.5">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Template Prompt Siap Pakai
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              Klik template untuk langsung mengisi kotak pesan, atau gabungkan dengan teks yang sedang Anda ketik.
+            </div>
+          </div>
+
+          {text.trim().length > 0 && (
+            <div className="mb-1.5 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const raw = text.trim();
+                  const nextText =
+                    `Bantu kerjakan permintaan berikut dengan hasil maksimal. Jika ada detail penting yang belum jelas, ajukan 2–4 pertanyaan singkat lebih dulu lewat form interaktif:\n\n${raw}`;
+                  setText(nextText);
+                  setOpenMenu('none');
+                  window.requestAnimationFrame(() => {
+                    textareaRef.current?.focus();
+                    const len = nextText.length;
+                    textareaRef.current?.setSelectionRange(len, len);
+                  });
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-50/75 px-2.5 py-2 text-left transition-[background-color,transform] duration-150 hover:bg-emerald-100/70 active:scale-[0.99] dark:border-emerald-400/25 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55"
+              >
+                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                  <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-emerald-950 dark:text-emerald-200">
+                    Minta AI Klarifikasi Dulu
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                    Pertajam draf Anda agar AI menanyakan detail penting sebelum mengeksekusi.
+                  </div>
+                </div>
+              </button>
+            </div>
+          )}
+
+          {allPrompts.length > 5 && (
+            <div className="p-1 pb-2">
+              <input
+                type="search"
+                value={promptSearch}
+                onChange={(e) => setPromptSearch(e.target.value)}
+                placeholder="Cari template prompt..."
+                aria-label="Cari template prompt"
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              />
+            </div>
+          )}
+
+          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+            {filteredPrompts.length === 0 ? (
+              <div className="px-2.5 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                Tidak ada template yang cocok.
+              </div>
+            ) : (
+              filteredPrompts.map((tpl) => {
+                const isCustom = customPrompts.some((c) => c.id === tpl.id);
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyPromptTemplate(tpl)}
+                    className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-zinc-700 transition-[background-color,transform,color] duration-150 hover:bg-zinc-50 hover:text-zinc-950 active:scale-[0.99] dark:text-zinc-300 dark:hover:bg-zinc-800/60 dark:hover:text-white"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span className="truncate">{tpl.title}</span>
+                        <span className="shrink-0 font-normal text-[10px] text-zinc-400 dark:text-zinc-500">
+                          · {isCustom ? 'Kustom' : tpl.category}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {tpl.description}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {onOpenPromptLibrary && (
+            <div className="mt-1.5 border-t border-zinc-200 pt-1.5 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu('none');
+                  onOpenPromptLibrary();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-zinc-100 dark:text-emerald-400 dark:hover:bg-zinc-800"
+              >
+                <span>Buka &amp; Kelola Prompt Library</span>
+                <span aria-hidden="true">&rarr;</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Model Picker Popover */}
       {openMenu === 'model' && (
         <div
           role="dialog"
-          aria-label="Choose AI model"
+          aria-label="Pilih model AI"
           className={`absolute left-0 right-0 sm:left-auto sm:right-0 z-30 flex max-h-[min(24rem,52dvh)] flex-col sm:w-80 rounded-2xl border border-zinc-200/90 bg-white/98 p-2 shadow-[0_16px_44px_-12px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#1A1D21]/98 dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.72)] ${popoverAnimClass}`}
         >
+          <div className="px-2 py-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+            Pilih otak AI — ikon otak untuk penalaran mendalam, ikon mata untuk membaca gambar.
+          </div>
           {models.length > 6 && (
             <div className="p-1 pb-1.5">
               <input
@@ -1762,7 +1953,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               aria-label={`AI mode: ${activeAiMode.name}`}
               aria-expanded={openMenu === 'mode'}
-              title={`AI mode: ${activeAiMode.name}`}
+              title={`Mode AI (${activeAiMode.name}) — Pilih cara kerja AI: standar, coding, riset, atau cek ulang otomatis`}
               className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 aiMode !== 'standard'
                   ? activeModeVisual.buttonActiveClass
@@ -1812,8 +2003,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               aria-expanded={openMenu === 'effort'}
               title={
                 modelCapabilities.supportsReasoning
-                  ? `Reasoning effort: ${activeEffort.name}`
-                  : `Output depth: ${activeEffort.name}`
+                  ? `Kedalaman Berpikir (${activeEffort.name}) — Low untuk cepat, High/Max untuk jawaban teliti & panjang`
+                  : `Kedalaman Jawaban (${activeEffort.name}) — Atur seberapa ringkas atau detail jawaban AI`
               }
               className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform,box-shadow] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap shrink-0 ${
                 isMaxEffort
@@ -1861,7 +2052,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               aria-label={`Response style: ${activeStyle.name}`}
               aria-expanded={openMenu === 'style'}
-              title={`Response style: ${activeStyle.name}`}
+              title={`Gaya Bahasa (${activeStyle.name}) — Ubah nada bicara AI (ringkas, detail, formal, atau Bahasa Indonesia)`}
               className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 styleId !== 'normal' || openMenu === 'style'
                   ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
@@ -1930,7 +2121,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
               aria-label="Select active skills"
               aria-expanded={openMenu === 'skills'}
-              title="Select active skills"
+              title="Keahlian Tambahan (Skills) — Aktifkan keahlian khusus untuk membantu tugas di chat ini"
               className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 whitespace-nowrap shrink-0 ${
                 activeSkills.length > 0 || openMenu === 'skills'
                   ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
@@ -2024,10 +2215,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     : 'Web search: Off';
                 const modeTitle =
                   resolvedWebMode === 'auto'
-                    ? 'Web Search Auto — AI automatically searches when needed (click for Always on)'
+                    ? 'Pencarian Web: Auto — AI otomatis mencari info terbaru di internet saat butuh (klik untuk Selalu Aktif)'
                     : resolvedWebMode === 'on'
-                    ? 'Web Search Always on — every prompt searches the web (click to turn off)'
-                    : 'Web Search Off — click to enable Auto search';
+                    ? 'Pencarian Web: Selalu Aktif — Setiap pertanyaan akan mencari info terbaru di internet (klik untuk Matikan)'
+                    : 'Pencarian Web: Mati — AI menjawab tanpa mencari ke internet (klik untuk aktifkan Auto)';
                 const modeClass =
                   resolvedWebMode === 'on'
                     ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/18 dark:bg-emerald-400/14 dark:text-emerald-300 dark:hover:bg-emerald-400/20'
@@ -2074,13 +2265,32 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
               <button
                 type="button"
+                disabled={isGenerating}
+                onClick={() =>
+                  setOpenMenu((m) => (m === 'prompts' ? 'none' : 'prompts'))
+                }
+                aria-label="Pilih template prompt"
+                aria-expanded={openMenu === 'prompts'}
+                title="Template Prompt — Pilih contoh perintah siap pakai atau rapikan draf Anda"
+                className={`inline-flex h-8 items-center gap-1 sm:gap-1.5 rounded-lg px-2 text-[11px] sm:text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                  openMenu === 'prompts'
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-400/20'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden sm:inline">Prompt</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   setOpenMenu((m) => (m === 'params' ? 'none' : 'params'))
                 }
                 aria-label="Adjust model parameters"
                 aria-expanded={openMenu === 'params'}
-                title="Adjust model parameters"
-                className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 shrink-0 ${
+                title="Pengaturan Lanjutan AI (instruksi khusus, kreativitas, dan panjang jawaban)"
+                className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 shrink-0 ${
                   openMenu === 'params'
                     ? 'bg-zinc-100 text-emerald-600 dark:bg-zinc-800 dark:text-emerald-400'
                     : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'

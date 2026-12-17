@@ -383,9 +383,10 @@ export function computeModelSwitchPatch(
 ): ModelSwitchPatch {
   const caps = resolveModelCapabilities(nextModelOrId, undefined, override);
   const effort = current.effortLevel || 'medium';
+  const reasoningFloor = effort === 'max' ? 16384 : effort === 'high' ? 8192 : 4096;
 
   if (caps.reasoningMode === 'always') {
-    const maxTokens = Math.max(current.maxTokens, 4096);
+    const maxTokens = Math.max(current.maxTokens, reasoningFloor);
     const parts = ['Reasoning selalu aktif', `max ${maxTokens} tok`];
     if (caps.supportsVision) parts.push('Vision aktif');
     return {
@@ -396,7 +397,7 @@ export function computeModelSwitchPatch(
   }
 
   if (caps.reasoningMode === 'toggle') {
-    const maxTokens = Math.max(current.maxTokens, 4096);
+    const maxTokens = Math.max(current.maxTokens, reasoningFloor);
     const parts = ['Thinking aktif (bisa dimatikan)', `max ${maxTokens} tok`];
     if (caps.supportsVision) parts.push('Vision aktif');
     return {

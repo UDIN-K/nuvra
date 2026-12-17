@@ -248,12 +248,12 @@ export const SkillLibraryModal: React.FC<SkillLibraryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="skill-library-title"
     >
-      <div className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div>
@@ -261,10 +261,10 @@ export const SkillLibraryModal: React.FC<SkillLibraryModalProps> = ({
               id="skill-library-title"
               className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
             >
-              Hermes Skill Library
+              Keahlian Tambahan (Hermes Skills)
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Install portable <span className="font-mono">SKILL.md</span> workflows across engineering, NVIDIA NIM, DevOps, finance, and research.
+              Pasang keahlian siap pakai agar asisten AI otomatis mengikuti panduan khusus (coding, riset, dokumen, bisnis, dll).
             </p>
           </div>
 

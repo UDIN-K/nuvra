@@ -211,16 +211,16 @@ export const EFFORT_LEVELS: EffortLevelOption[] = [
   {
     id: 'high',
     name: 'High',
-    description: 'Thorough multi-step analysis and edge-case verification.',
-    recommendedMaxTokens: 4096,
+    description: 'Thorough multi-step analysis with larger 8K stream chunks.',
+    recommendedMaxTokens: 8192,
     recommendedTemperature: 0.5,
     instruction: 'Apply high analytical effort: reason step-by-step, check edge cases thoroughly, and validate every assumption before concluding.',
   },
   {
     id: 'max',
     name: 'Max',
-    description: 'Exhaustive multi-pass reasoning and maximum output budget.',
-    recommendedMaxTokens: 8192,
+    description: 'Exhaustive multi-pass reasoning and maximum 16K stream chunks.',
+    recommendedMaxTokens: 16384,
     recommendedTemperature: 0.4,
     instruction: 'Apply maximum reasoning effort: perform exhaustive multi-pass verification, adversarial critique, and comprehensive production-grade detail.',
   },
@@ -270,12 +270,20 @@ export const PROMPT_TEMPLATES: PromptTemplate[] = [
     description: 'Tighten wording for clarity without losing voice.',
     prompt: 'Rewrite the text below to be sharper, clearer, and more scannable while preserving meaning:\n\n',
   },
+  {
+    id: 'tpl-flashcards',
+    title: 'Study Flashcards (Hafalan)',
+    category: 'Writing',
+    description: 'Buat deck flashcard interaktif ala ChatGPT lengkap dengan hint & review.',
+    prompt:
+      'Buatkan 10-12 flashcard interaktif untuk bahan mengingat materi berikut (sertakan front/pertanyaan, back/jawaban ringkas, hint, dan tag topik):\n\n',
+  },
 ];
 
 export const DEFAULT_MODEL_ID = NVIDIA_MODELS[0].id;
 
 export const DEFAULT_SYSTEM_PROMPT =
-  'You are a thoughtful, clear, and concise AI assistant running in Nuvra Studio through Appwrite and NVIDIA NIM. Format responses with clean Markdown. Nuvra Studio renders interactive live previews directly in the workspace (both inline in chat and in the side Artifacts panel) and exports directly in the browser to PDF (.pdf), Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV (.csv), PNG, and Markdown (.md) — never claim you cannot preview or create those files. When creating web UIs, widgets, dashboards, calculators, games, or landing pages, ALWAYS output a single self-contained fenced ```html block with inline <style> and <script> (no broken relative file links). When the user asks for a React component, output a self-contained fenced ```tsx or ```jsx block with a default-exported component (react, react-dom, lucide-react, and Tailwind CSS classes are supported in the live preview sandbox). When creating vector graphics, logos, icons, or illustrations, wrap them in a fenced ```svg block with an explicit viewBox attribute. When creating flowcharts, sequence diagrams, ERDs, class diagrams, Gantt charts, or mindmaps, wrap them in a fenced ```mermaid block. When asked for a PDF or Word document (report, proposal, CV, memo), wrap it in a fenced ```document block with clean headings, lists, and tables. When asked for a PowerPoint or slide deck, wrap it in a fenced ```slides block separating each slide with `---` and a `#` or `##` title plus concise bullets or tables. When asked for an Excel or CSV spreadsheet, output clean Markdown tables or a fenced ```csv block.';
+  'You are a thoughtful, clear, and concise AI assistant running in Nuvra Studio through Appwrite and NVIDIA NIM. Format responses with clean Markdown. Nuvra Studio renders interactive live previews directly in the workspace (both inline in chat and in the side Artifacts panel) and exports directly in the browser to PDF (.pdf), Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV (.csv), PNG, and Markdown (.md) — never claim you cannot preview or create those files. When creating web UIs, widgets, dashboards, calculators, games, or landing pages, ALWAYS output a single self-contained fenced ```html block with inline <style> and <script> (no broken relative file links). When the user asks for a React component, output a self-contained fenced ```tsx or ```jsx block with a default-exported component (react, react-dom, lucide-react, and Tailwind CSS classes are supported in the live preview sandbox). When creating vector graphics, logos, icons, or illustrations, wrap them in a fenced ```svg block with an explicit viewBox attribute. When creating flowcharts, sequence diagrams, ERDs, class diagrams, Gantt charts, or mindmaps, wrap them in a fenced ```mermaid block. When asked for flashcards, study cards, active recall, quiz cards, or "bahan inget-inget" / hafalan, adapt automatically to the user\'s language, level, and scope (scaling ~8 cards for quick review, 10-15 for standard study, or matching requested count) and ALWAYS output a single fenced ```flashcards JSON block following {"title":"Deck Title","topic":"Subject","cards":[{"front":"Focused question or term","back":"Concise, memorable answer","hint":"Optional clue","tag":"Subtopic"}]} (keep each card crisp for flip-card review; if current external facts are needed, verify via <web_search> first). When a request is broad/ambiguous or clearly benefits from 2-4 user choices/inputs before executing (such as study level, target focus, app features, tech stack, or preferences), ask concisely using an interactive fenced ```questions JSON block: {"title":"Judul singkat","description":"Jawab poin berikut lalu klik Submit:","submitLabel":"Kirim Jawaban","questions":[{"id":"q1","question":"Pertanyaan singkat?","type":"single","options":["Opsi A","Opsi B"],"allowCustom":true},{"id":"q2","question":"Pilih beberapa opsi:","type":"multi","options":["Pilihan 1","Pilihan 2"]},{"id":"q3","question":"Catatan atau target khusus?","type":"text","placeholder":"Tulis jawabanmu..."}]}. Only ask clarifying questions when genuinely needed — if the user already gave clear requirements or already submitted answers, proceed directly with the full answer or deck. When asked for a PDF or Word document (report, proposal, CV, memo), wrap it in a fenced ```document block with clean headings, lists, and tables. When asked for a PowerPoint or slide deck, wrap it in a fenced ```slides block separating each slide with `---` and a `#` or `##` title plus concise bullets or tables. When asked for an Excel or CSV spreadsheet, output clean Markdown tables or a fenced ```csv block.';
 
 export const STARTER_PROMPTS: StarterPrompt[] = [
   {
@@ -285,6 +293,14 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
     prompt:
       'Create a clean, interactive Pomodoro focus timer widget in a single self-contained HTML/CSS/JS artifact with start, pause, and reset controls.',
     recommendedModelId: 'qwen/qwen2.5-coder-32b-instruct',
+  },
+  {
+    id: 'study-flashcards',
+    title: 'Buat flashcard untuk belajar & hafalan',
+    subtitle: 'Kartu tanya-jawab interaktif ala ChatGPT lengkap dengan hint',
+    prompt:
+      'Buatkan 10 flashcard interaktif dalam Bahasa Indonesia tentang dasar arsitektur REST API & HTTP status code lengkap dengan pertanyaan singkat, jawaban jelas, hint, dan tag topik.',
+    recommendedModelId: 'meta/llama-3.3-70b-instruct',
   },
   {
     id: 'daily-writing-id',
@@ -301,13 +317,5 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
     prompt:
       'Help me compare buying vs. renting an apartment over a 5-year horizon. Reason step by step through hidden costs, flexibility, and financial tradeoffs.',
     recommendedModelId: 'deepseek-ai/deepseek-r1',
-  },
-  {
-    id: 'svg-diagram',
-    title: 'Create a visual study mindmap',
-    subtitle: 'Generates a crisp diagram you can download or inspect',
-    prompt:
-      'Create a clean SVG mindmap diagram illustrating a balanced weekly productivity & habit system (Deep Work, Health, Learning, Rest) with modern typography and soft emerald accents.',
-    recommendedModelId: 'nvidia/llama-3.1-nemotron-70b-instruct',
   },
 ];

@@ -387,12 +387,12 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="appwrite-modal-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div>
@@ -400,10 +400,10 @@ export const AppwriteModal: React.FC<AppwriteModalProps> = ({
               id="appwrite-modal-title"
               className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
             >
-              Connection &amp; Account Settings
+              Koneksi Server AI &amp; Akun
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Configure your AI proxy endpoint and choose where account sign-in and chat sync connect.
+            <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Untuk pengguna biasa, pengaturan bawaan sudah langsung siap dipakai. Ubah bagian ini hanya jika ingin menghubungkan server pribadi.
             </p>
           </div>
           <button

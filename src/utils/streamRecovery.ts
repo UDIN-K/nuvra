@@ -5,12 +5,12 @@ import type {
 } from '../types/chat';
 import { parseThinkTags } from './messageParser';
 
-export const MAX_AUTO_RESUME_ATTEMPTS = 4;
+export const MAX_AUTO_RESUME_ATTEMPTS = 6;
 export const MAX_STALLED_ATTEMPTS = 2;
-export const AUTO_RESUME_BACKOFF_MS = [600, 1200, 2000, 3000] as const;
-export const MAX_REASONING_CARRY_CHARS = 12_000;
-export const MAX_ANSWER_CARRY_CHARS = 12_000;
-export const MAX_REASONING_BEFORE_WRAPUP = 10_000;
+export const AUTO_RESUME_BACKOFF_MS = [500, 1000, 1600, 2400, 3200, 4000] as const;
+export const MAX_REASONING_CARRY_CHARS = 24_000;
+export const MAX_ANSWER_CARRY_CHARS = 24_000;
+export const MAX_REASONING_BEFORE_WRAPUP = 20_000;
 
 export type InterruptionReason =
   | 'timeout'
@@ -288,10 +288,17 @@ export function detectIncompleteCompletion(params: {
 
 function stepDownEffortForResume(
   effort: EffortLevel,
-  attempt: number
+  attempt: number,
+  reason: InterruptionReason
 ): EffortLevel {
+  if (reason === 'length') {
+    return effort;
+  }
   if (attempt <= 1) {
     return effort === 'max' ? 'high' : effort;
+  }
+  if (attempt === 2 && (effort === 'max' || effort === 'high')) {
+    return 'high';
   }
   if (effort === 'max' || effort === 'high') {
     return 'medium';
@@ -353,7 +360,7 @@ export function buildAutoResumePlan(params: {
       phase: 'empty',
       messages: params.baseMessages,
       systemPrompt: params.baseSystemPrompt,
-      effortLevel: stepDownEffortForResume(params.baseEffort, params.attempt),
+      effortLevel: stepDownEffortForResume(params.baseEffort, params.attempt, params.reason),
       extendedThinking: params.baseExtendedThinking,
       delayMs,
       statusLabel: `${prefix} · reconnecting (${currentChunk}/${totalChunks})…`,
@@ -404,7 +411,11 @@ export function buildAutoResumePlan(params: {
       ]
         .filter(Boolean)
         .join('\n\n'),
-      effortLevel: canDisableThinking ? 'medium' : 'low',
+      effortLevel: canDisableThinking
+        ? params.baseEffort === 'max' || params.baseEffort === 'high'
+          ? params.baseEffort
+          : 'medium'
+        : 'low',
       extendedThinking: false,
       delayMs,
       statusLabel: `${prefix} · continuing answer (${currentChunk}/${totalChunks})…`,
@@ -478,7 +489,7 @@ export function buildAutoResumePlan(params: {
     ]
       .filter(Boolean)
       .join('\n\n'),
-    effortLevel: stepDownEffortForResume(params.baseEffort, params.attempt),
+    effortLevel: stepDownEffortForResume(params.baseEffort, params.attempt, params.reason),
     extendedThinking: params.reasoningMode === 'none' ? false : params.baseExtendedThinking,
     delayMs,
     statusLabel: `${prefix} · resuming thinking (${currentChunk}/${totalChunks})…`,

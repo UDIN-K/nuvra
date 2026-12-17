@@ -54,6 +54,7 @@ interface MessageItemProps {
   userPrompt?: string;
   isStreaming: boolean;
   isLastAssistant: boolean;
+  hasFollowingUserMessage?: boolean;
   onCopy: (text: string) => void;
   onRegenerate: () => void;
   onRetryFaster?: () => void;
@@ -61,6 +62,7 @@ interface MessageItemProps {
   onSwitchVariant: (messageId: string, nextIndex: number) => void;
   onEditUserMessage: (messageId: string, newText: string) => void;
   onOpenArtifact: (artifact: ArtifactItem) => void;
+  onSubmitQuestionAnswers?: (formattedReply: string) => void;
   onDownloadAttachment?: (attachment: AttachmentFile) => void;
 }
 
@@ -73,6 +75,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   userPrompt,
   isStreaming,
   isLastAssistant,
+  hasFollowingUserMessage = false,
   onCopy,
   onRegenerate,
   onRetryFaster,
@@ -80,6 +83,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   onSwitchVariant,
   onEditUserMessage,
   onOpenArtifact,
+  onSubmitQuestionAnswers,
   onDownloadAttachment,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -632,6 +636,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           isStreaming={isStreaming}
           theme={theme}
           onOpenArtifact={onOpenArtifact}
+          questionFormSubmitted={hasFollowingUserMessage}
+          onSubmitQuestionAnswers={onSubmitQuestionAnswers}
         />
       ) : isWaitingForFirstToken && liveExpression ? (
         <div
@@ -757,7 +763,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 key={artifact.id}
                 type="button"
                 onClick={() => onOpenArtifact(artifact)}
-                className="flex items-center gap-3 rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-emerald-600/50 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-[#1A1D21] dark:hover:border-emerald-500/50 dark:hover:bg-white/[0.05]"
+                title={`Buka kode ${artifact.title} di panel samping`}
+                className="flex items-center gap-3 rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-emerald-600/50 hover:bg-zinc-50 hover:shadow-xs active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-white/[0.08] dark:bg-[#1A1D21] dark:hover:border-emerald-500/50 dark:hover:bg-white/[0.05]"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 shrink-0">
                   <Code2 className="h-4 w-4" />
@@ -767,7 +774,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     {artifact.title}
                   </div>
                   <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Open code artifact ·{' '}
+                    Buka pratinjau kode ·{' '}
                     <span className="font-mono uppercase">{artifact.language}</span>
                   </div>
                 </div>
@@ -811,12 +818,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 type="button"
                 onClick={handleCopyClick}
                 aria-label="Copy response"
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
+                title="Salin jawaban ke clipboard"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
               >
                 {copied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Copied</span>
+                    <Check className="nuvra-pop-in h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Tersalin</span>
                   </>
                 ) : (
                   <>
@@ -834,7 +842,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 getPayload={() => {
                   const primaryDoc =
                     artifacts.length === 1 &&
-                    ['document', 'markdown', 'md', 'slides', 'slide', 'csv'].includes(
+                    ['document', 'markdown', 'md', 'slides', 'slide', 'csv', 'flashcards'].includes(
                       artifacts[0].language
                     )
                       ? artifacts[0]
@@ -858,7 +866,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               type="button"
               onClick={onRegenerate}
               aria-label="Regenerate response"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
+              title="Buat ulang variasi jawaban baru dari AI"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Retry</span>

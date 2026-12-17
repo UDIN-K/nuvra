@@ -6,6 +6,7 @@ import {
   Brain,
   Check,
   Eye,
+  Layers,
   LayoutTemplate,
   LogIn,
   Menu,
@@ -29,6 +30,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { PromptLibraryModal } from './components/PromptLibraryModal';
 import { Sidebar } from './components/Sidebar';
 import { SkillLibraryModal } from './components/SkillLibraryModal';
+import { UserAvatar } from './components/UserAvatar';
 import { HERMES_MARKETPLACE_SKILLS } from './data/hermesSkills';
 import { AI_MODES, EFFORT_LEVELS, STARTER_PROMPTS } from './data/models';
 import {
@@ -42,7 +44,6 @@ import {
   canUploadToCpanel,
   downloadUserUpload,
   getLocalActiveApiKeys,
-  getUserInitials,
   logoutUser,
   mergeWorkspaceSnapshots,
   pullWorkspaceSync,
@@ -108,6 +109,10 @@ import {
   THEME_STORAGE_KEY,
   type SaveConversationsResult,
 } from './utils/chatStorage';
+import {
+  isContextOverflowError,
+  prepareApiHistoryWithCompaction,
+} from './utils/contextCompaction';
 import { extractArtifacts, parseThinkTags } from './utils/messageParser';
 import {
   computeModelSwitchPatch,
@@ -207,6 +212,8 @@ export default function App() {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const syncTimerRef = useRef<number | null>(null);
   const dismissedWarningRef = useRef<string | null>(null);
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
 
   const activeConversation = useMemo(() => {
     return conversations.find((c) => c.id === activeId) || conversations[0];
@@ -487,8 +494,24 @@ export default function App() {
         activeVariantIndex: priorVariants.length > 0 ? priorVariants.length : undefined,
       };
 
+      const targetConv = conversationsRef.current.find((c) => c.id === convId);
+      const targetModelContextWindow = models.find((m) => m.id === modelId)?.contextWindow;
+      const initialCompaction = prepareApiHistoryWithCompaction({
+        messages: historyForApi,
+        systemPrompt,
+        modelContextWindow: targetModelContextWindow,
+        maxOutputTokens: maxTokens,
+        existingCompaction: targetConv?.compaction,
+      });
+      let compactedHistoryForApi = initialCompaction.apiMessages;
+      let compactedSystemPrompt = initialCompaction.effectiveSystemPrompt;
+      let activeCompactionState = initialCompaction.updatedCompaction;
+
       updateConversation(convId, (conv) => ({
         ...conv,
+        ...(initialCompaction.didCompact && initialCompaction.updatedCompaction
+          ? { compaction: initialCompaction.updatedCompaction }
+          : {}),
         messages: [...visibleHistory, assistantPlaceholder],
         updatedAt: Date.now(),
       }));
@@ -500,7 +523,7 @@ export default function App() {
       isNearBottomRef.current = true;
       requestAnimationFrame(() => scrollToBottom('auto'));
 
-      const maxSearchRounds = webSearchMode === 'off' ? 0 : 2;
+      const maxSearchRounds = webSearchMode === 'off' ? 0 : 3;
       const accumulatedResults: WebSearchResult[] = [];
       const seenResultUrls = new Set<string>();
       const seenResultTitles = new Set<string>();
@@ -636,8 +659,9 @@ export default function App() {
           let baseAnswer = '';
           let resumeAttempt = 0;
           let stalledCount = 0;
-          let currentMessages = historyForApi;
-          let currentSystemPrompt = systemPrompt;
+          let didOverflowCompactRetry = false;
+          let currentMessages = compactedHistoryForApi;
+          let currentSystemPrompt = compactedSystemPrompt;
           let currentEffort = effortLevel;
           let currentThinking = extendedThinking;
           let showingResumeBanner = false;
@@ -740,8 +764,8 @@ export default function App() {
                 baseReasoning = merged.reasoning;
                 baseAnswer = merged.answer;
                 const plan = buildAutoResumePlan({
-                  baseMessages: historyForApi,
-                  baseSystemPrompt: systemPrompt,
+                  baseMessages: compactedHistoryForApi,
+                  baseSystemPrompt: compactedSystemPrompt,
                   baseEffort: effortLevel,
                   baseExtendedThinking: extendedThinking,
                   reasoningMode: resolvedCaps.reasoningMode,
@@ -794,6 +818,40 @@ export default function App() {
               latestContent = merged.answer;
               latestReasoning = merged.reasoning;
 
+              if (
+                isContextOverflowError(attemptErr) &&
+                !didOverflowCompactRetry &&
+                !merged.answer.trim()
+              ) {
+                const forcedCompaction = prepareApiHistoryWithCompaction({
+                  messages: historyForApi,
+                  systemPrompt,
+                  modelContextWindow: targetModelContextWindow,
+                  maxOutputTokens: maxTokens,
+                  existingCompaction: activeCompactionState,
+                  forceCompact: true,
+                });
+                if (forcedCompaction.didCompact && forcedCompaction.updatedCompaction) {
+                  didOverflowCompactRetry = true;
+                  activeCompactionState = forcedCompaction.updatedCompaction;
+                  compactedHistoryForApi = forcedCompaction.apiMessages;
+                  compactedSystemPrompt = forcedCompaction.effectiveSystemPrompt;
+                  currentMessages = compactedHistoryForApi;
+                  currentSystemPrompt = compactedSystemPrompt;
+                  showingResumeBanner = true;
+                  updateConversation(convId, (c) => ({
+                    ...c,
+                    compaction: forcedCompaction.updatedCompaction,
+                  }));
+                  patchAssistantMessage({
+                    resumeStatus: 'Context compacted · continuing…',
+                    streamError: undefined,
+                  });
+                  await sleepAbortable(300, controller.signal);
+                  continue;
+                }
+              }
+
               const decision = classifyStreamInterruption(attemptErr, {
                 hasPartial: Boolean(merged.reasoning.trim() || merged.answer.trim()),
                 attempt: resumeAttempt,
@@ -823,8 +881,8 @@ export default function App() {
               baseReasoning = merged.reasoning;
               baseAnswer = merged.answer;
               const plan = buildAutoResumePlan({
-                baseMessages: historyForApi,
-                baseSystemPrompt: systemPrompt,
+                baseMessages: compactedHistoryForApi,
+                baseSystemPrompt: compactedSystemPrompt,
                 baseEffort: effortLevel,
                 baseExtendedThinking: extendedThinking,
                 reasoningMode: resolvedCaps.reasoningMode,
@@ -1302,6 +1360,11 @@ export default function App() {
       const truncated = activeConversation.messages.slice(0, idx + 1).map((m, i) =>
         i === idx ? { ...m, content: newText } : m
       );
+
+      updateConversation(activeConversation.id, (conv) => ({
+        ...conv,
+        compaction: undefined,
+      }));
 
       void executeCompletion(
         activeConversation.id,
@@ -1811,7 +1874,10 @@ export default function App() {
       updateConversation(activeConversation.id, (c) => ({
         ...c,
         extendedThinking: true,
-        maxTokens: Math.max(c.maxTokens, 4096),
+        maxTokens: Math.max(
+          c.maxTokens,
+          c.effortLevel === 'max' ? 16384 : c.effortLevel === 'high' ? 8192 : 4096
+        ),
       }));
     } else if (
       activeModelCapabilities.reasoningMode === 'none' &&
@@ -1891,7 +1957,12 @@ export default function App() {
       return {
         ...c,
         extendedThinking: nextThinking,
-        maxTokens: nextThinking ? Math.max(c.maxTokens, 4096) : c.maxTokens,
+        maxTokens: nextThinking
+          ? Math.max(
+              c.maxTokens,
+              c.effortLevel === 'max' ? 16384 : c.effortLevel === 'high' ? 8192 : 4096
+            )
+          : c.maxTokens,
       };
     });
   }, [activeConversation, activeModelCapabilities.reasoningMode, updateConversation]);
@@ -2105,9 +2176,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAppwriteModalOpen(true)}
-                aria-label="Connection settings"
-                title="Connection & AI service settings"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 shrink-0"
+                aria-label="Pengaturan koneksi server AI"
+                title="Pengaturan Koneksi Server AI (opsional untuk pengguna lanjutan)"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-200/60 hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 shrink-0"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -2116,16 +2187,18 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAccountModalOpen(true)}
-                  aria-label={`Account settings (${authSession.user.name})`}
-                  className="inline-flex h-8 items-center gap-2 rounded-lg border border-zinc-200/90 bg-white px-2 text-xs font-medium text-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-zinc-50 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-200 dark:shadow-none dark:hover:bg-white/[0.08] whitespace-nowrap shrink-0"
+                  aria-label={`Pengaturan profil & akun (${authSession.user.name})`}
+                  title="Profil, Foto, Backup Chat & Kunci API"
+                  className="inline-flex h-8 items-center gap-2 rounded-lg border border-zinc-200/90 bg-white px-2 text-xs font-medium text-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,transform] duration-150 hover:border-zinc-300 hover:bg-zinc-50 active:scale-[0.98] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-zinc-200 dark:shadow-none dark:hover:border-white/[0.14] dark:hover:bg-white/[0.08] whitespace-nowrap shrink-0"
                 >
-                  <span
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-semibold text-white"
-                    style={{ backgroundColor: authSession.user.avatarColor }}
-                    aria-hidden="true"
-                  >
-                    {getUserInitials(authSession.user.name)}
-                  </span>
+                  <UserAvatar
+                    name={authSession.user.name}
+                    avatarColor={authSession.user.avatarColor}
+                    avatarUrl={authSession.user.avatarUrl}
+                    sizeClassName="h-5 w-5"
+                    textClassName="text-[10px]"
+                    roundedClassName="rounded-md"
+                  />
                   <span className="hidden sm:inline max-w-[110px] truncate">
                     {authSession.user.name}
                   </span>
@@ -2134,10 +2207,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
+                  title="Masuk atau buat akun untuk foto profil & simpan riwayat chat"
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900 px-2.5 sm:px-3 text-xs font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-[background-color,transform] duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white whitespace-nowrap shrink-0"
                 >
                   <LogIn className="hidden h-3.5 w-3.5 sm:block" />
-                  <span>Sign in</span>
+                  <span>Masuk</span>
                 </button>
               )}
             </div>
@@ -2221,8 +2295,8 @@ export default function App() {
                   <h1 className="font-serif text-[28px] font-medium leading-[1.12] tracking-[-0.025em] text-zinc-950 sm:text-[40px] [text-wrap:balance] dark:text-zinc-50">
                     {getGreeting()}
                   </h1>
-                  <p className="mt-2 max-w-md text-[13px] leading-relaxed text-zinc-500 sm:text-sm dark:text-zinc-400">
-                    Ask anything — write, code, analyze files, or build live previews.
+                  <p className="mt-2 max-w-lg text-[13px] leading-relaxed text-zinc-500 sm:text-sm dark:text-zinc-400">
+                    Tanya apa saja — tulis dokumen, analisis file/foto, cari info terbaru otomatis di web, atau buat flashcard hafalan.
                   </p>
                 </div>
 
@@ -2238,6 +2312,7 @@ export default function App() {
                   webSearchMode={resolveWebSearchMode(activeConversation)}
                   installedSkills={installedSkills}
                   activeSkillIds={activeConversation.activeSkillIds || []}
+                  customPrompts={customPrompts}
                   systemPrompt={activeConversation.systemPrompt}
                   temperature={activeConversation.temperature}
                   maxTokens={activeConversation.maxTokens}
@@ -2266,6 +2341,7 @@ export default function App() {
                   onToggleActiveSkill={handleToggleActiveSkill}
                   onClearActiveSkills={handleClearActiveSkills}
                   onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
+                  onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
                   onRefreshModels={handleRefreshModels}
                   onChangeParams={(params) =>
                     updateConversation(activeConversation.id, (c) => ({
@@ -2283,6 +2359,8 @@ export default function App() {
                     const StarterIcon =
                       item.id === 'interactive-ui'
                         ? LayoutTemplate
+                        : item.id === 'study-flashcards'
+                        ? Layers
                         : item.id === 'daily-writing-id'
                         ? PenLine
                         : item.id === 'reasoning-trace'
@@ -2339,6 +2417,9 @@ export default function App() {
                         isMsgStreaming && msgIdx > 0
                           ? activeConversation.messages[msgIdx - 1]
                           : undefined;
+                      const hasFollowingUserMessage = activeConversation.messages
+                        .slice(msgIdx + 1)
+                        .some((m) => m.role === 'user');
                       return (
                       <MessageItem
                         key={msg.id}
@@ -2350,6 +2431,7 @@ export default function App() {
                         userPrompt={prevMsg?.role === 'user' ? prevMsg.content : undefined}
                         isStreaming={isMsgStreaming}
                         isLastAssistant={msg.id === lastAssistantId}
+                        hasFollowingUserMessage={hasFollowingUserMessage}
                         onCopy={handleCopyText}
                         onRegenerate={handleRegenerate}
                         onRetryFaster={handleRetryFaster}
@@ -2357,6 +2439,9 @@ export default function App() {
                         onSwitchVariant={handleSwitchVariant}
                         onEditUserMessage={handleEditUserMessage}
                         onOpenArtifact={handleOpenArtifact}
+                        onSubmitQuestionAnswers={(formattedReply) =>
+                          handleSend(formattedReply, [])
+                        }
                         onDownloadAttachment={
                           canUploadToCpanel(cpanelSyncConfig, authSession)
                             ? handleDownloadAttachment
@@ -2401,6 +2486,7 @@ export default function App() {
                     webSearchMode={resolveWebSearchMode(activeConversation)}
                     installedSkills={installedSkills}
                     activeSkillIds={activeConversation.activeSkillIds || []}
+                    customPrompts={customPrompts}
                     systemPrompt={activeConversation.systemPrompt}
                     temperature={activeConversation.temperature}
                     maxTokens={activeConversation.maxTokens}
@@ -2428,6 +2514,7 @@ export default function App() {
                     onToggleActiveSkill={handleToggleActiveSkill}
                     onClearActiveSkills={handleClearActiveSkills}
                     onOpenSkillLibrary={() => setSkillLibraryOpen(true)}
+                    onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
                     onRefreshModels={handleRefreshModels}
                     onChangeParams={(params) =>
                       updateConversation(activeConversation.id, (c) => ({

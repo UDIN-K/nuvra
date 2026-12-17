@@ -136,12 +136,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="nuvra-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
+      <div className="nuvra-modal-in flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#17191C]">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div>
@@ -150,17 +150,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className="font-serif text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-50"
             >
               {view === 'login'
-                ? 'Welcome back'
+                ? 'Selamat datang kembali'
                 : view === 'register'
-                ? 'Create your account'
-                : 'Reset password'}
+                ? 'Buat akun baru'
+                : 'Reset kata sandi'}
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
               {view === 'forgot'
-                ? 'Recover access to your Nuvra account'
+                ? 'Pulihkan akses ke akun Nuvra kamu'
                 : syncConfig.mode === 'cpanel-api'
-                ? 'Sign in to keep your chats synced across devices'
-                : 'Keep your chats and preferences organized on this browser'}
+                ? 'Masuk untuk menyinkronkan chat, foto profil, dan pengaturan di semua perangkat'
+                : 'Masuk untuk menyimpan chat, foto profil, dan preferensi rapi di browser ini'}
             </p>
           </div>
           <button
@@ -190,13 +190,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   setErrors({});
                   setFormError('');
                 }}
-                className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                   view === 'login'
                     ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
                 }`}
               >
-                Sign in
+                Masuk
               </button>
               <button
                 type="button"
@@ -207,13 +207,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   setErrors({});
                   setFormError('');
                 }}
-                className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                   view === 'register'
                     ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
                 }`}
               >
-                Create account
+                Buat Akun
               </button>
             </div>
           ) : (
@@ -533,7 +533,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={onClose}
               className="rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             >
-              Continue without signing in
+              Lanjutkan tanpa login (tetap bisa langsung chat)
             </button>
           </div>
         </div>

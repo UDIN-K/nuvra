@@ -155,14 +155,17 @@ test('resolveEffectiveInferenceConfig scales token budget and thinking by effort
   assert.equal(medium.forceThinking, false);
 
   const high = resolveEffectiveInferenceConfig('high', 2048, 0.7);
-  assert.equal(high.maxTokens, 4096);
+  assert.equal(high.maxTokens, 8192);
   assert.equal(high.temperature, 0.5);
   assert.equal(high.forceThinking, true);
 
   const max = resolveEffectiveInferenceConfig('max', 2048, 0.7);
-  assert.equal(max.maxTokens, 8192);
+  assert.equal(max.maxTokens, 16384);
   assert.equal(max.temperature, 0.4);
   assert.equal(max.forceThinking, true);
+
+  const customMax = resolveEffectiveInferenceConfig('max', 32768, 0.5);
+  assert.equal(customMax.maxTokens, 32768);
 });
 
 test('buildNvidiaPayload formats multimodal image attachments and rejects unsafe image URLs', () => {

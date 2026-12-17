@@ -1,4 +1,5 @@
 import { extractSvgDimensions, sanitizeSvgMarkup } from './artifactPreview';
+import { flashcardsToMarkdown, parseFlashcardsContent } from './flashcards';
 import { parseMarkdownBlocks } from './messageParser';
 import {
   extractTablesFromMarkdown,
@@ -58,6 +59,12 @@ function resolveStructuredMarkdown(payload: ExportPayload): {
       rawLang: 'html',
     };
   }
+  if (lang === 'flashcards' && payload.rawContent) {
+    return {
+      markdown: payload.rawContent,
+      rawLang: 'flashcards',
+    };
+  }
   if ((lang === 'csv' || lang === 'json') && payload.rawContent) {
     return {
       markdown: payload.rawContent,
@@ -75,6 +82,9 @@ function resolveStructuredMarkdown(payload: ExportPayload): {
   if (unwrapped.detectedType === 'csv') {
     return { markdown: unwrapped.markdown, rawLang: 'csv' };
   }
+  if (unwrapped.detectedType === 'flashcards') {
+    return { markdown: unwrapped.markdown, rawLang: 'flashcards' };
+  }
   return { markdown: unwrapped.markdown, rawLang: lang };
 }
 
@@ -90,7 +100,11 @@ export async function exportDocument(
 
   switch (format) {
     case 'md': {
-      const blob = new Blob([payload.markdown], { type: 'text/markdown;charset=utf-8' });
+      const mdOutput =
+        payload.rawLanguage?.toLowerCase() === 'flashcards' && payload.rawContent
+          ? flashcardsToMarkdown(parseFlashcardsContent(payload.rawContent, payload.title))
+          : payload.markdown;
+      const blob = new Blob([mdOutput], { type: 'text/markdown;charset=utf-8' });
       downloadBlob(blob, `${baseName}.md`);
       return;
     }
@@ -270,6 +284,10 @@ async function exportToDocx(payload: ExportPayload, baseName: string): Promise<v
   } = await import('docx');
 
   const resolved = resolveStructuredMarkdown(payload);
+  const docxMarkdown =
+    resolved.rawLang === 'flashcards'
+      ? flashcardsToMarkdown(parseFlashcardsContent(resolved.markdown, payload.title))
+      : resolved.markdown;
   const blocks =
     resolved.rawLang === 'csv'
       ? [
@@ -279,7 +297,7 @@ async function exportToDocx(payload: ExportPayload, baseName: string): Promise<v
             rows: t.rows,
           })),
         ]
-      : parseMarkdownBlocks(resolved.markdown);
+      : parseMarkdownBlocks(docxMarkdown);
 
   const makeRuns = (text: string, sizeHalfPt = 21, color = '1F2937') =>
     parseInlineRuns(text).map(
@@ -526,8 +544,12 @@ async function exportToDocx(payload: ExportPayload, baseName: string): Promise<v
 async function exportToPptx(payload: ExportPayload, baseName: string): Promise<void> {
   const PptxGenJS = (await import('pptxgenjs')).default;
   const resolved = resolveStructuredMarkdown(payload);
+  const pptxMarkdown =
+    resolved.rawLang === 'flashcards'
+      ? flashcardsToMarkdown(parseFlashcardsContent(resolved.markdown, payload.title))
+      : resolved.markdown;
   const slides = splitMarkdownIntoSlides(
-    resolved.markdown,
+    pptxMarkdown,
     payload.title || 'Presentation',
     payload.subtitle || 'Generated with Nuvra Studio'
   );
@@ -830,6 +852,11 @@ async function exportToPdf(payload: ExportPayload, baseName: string): Promise<vo
     }
   }
 
+  const effectiveMarkdown =
+    resolved.rawLang === 'flashcards'
+      ? flashcardsToMarkdown(parseFlashcardsContent(resolved.markdown, payload.title))
+      : resolved.markdown;
+
   const blocks =
     resolved.rawLang === 'csv'
       ? extractTablesFromMarkdown(resolved.markdown, 'csv').map((t) => ({
@@ -837,7 +864,7 @@ async function exportToPdf(payload: ExportPayload, baseName: string): Promise<vo
           headers: t.headers,
           rows: t.rows,
         }))
-      : parseMarkdownBlocks(resolved.markdown);
+      : parseMarkdownBlocks(effectiveMarkdown);
 
   const firstIsH1 = blocks[0]?.type === 'heading' && blocks[0].level === 1;
   if (!firstIsH1 && payload.title) {

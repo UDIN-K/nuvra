@@ -53,7 +53,7 @@ const DEFAULT_CHAT_TIMEOUT_MS = 90_000;
 const MIN_TIMEOUT_MS = 5_000;
 const MAX_TIMEOUT_MS = 600_000;
 const MAX_MESSAGES = 100;
-const MAX_TEXT_LENGTH = 400_000;
+const MAX_TEXT_LENGTH = 500_000;
 const MAX_CONTENT_PARTS = 20;
 const MAX_IMAGES_PER_REQUEST = 6;
 const MAX_IMAGE_DATA_URL_LENGTH = 6_000_000;
@@ -1415,7 +1415,7 @@ export default async ({ req, res, log, error }) => {
       : 0.6;
   const maxTokens =
     typeof payload.max_tokens === 'number' && Number.isFinite(payload.max_tokens)
-      ? Math.min(16384, Math.max(64, Math.floor(payload.max_tokens)))
+      ? Math.min(32768, Math.max(64, Math.floor(payload.max_tokens)))
       : 2048;
 
   const canStream =
