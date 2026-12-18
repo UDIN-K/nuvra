@@ -50,7 +50,7 @@ function getEnv(key) {
 }
 
 const DEFAULT_UPSTREAM_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const DEFAULT_MODEL = 'meta/llama-3.3-70b-instruct';
+const DEFAULT_MODEL = 'minimaxai/minimax-m3.1-flash';
 const MODELS_TIMEOUT_MS = 15_000;
 const DEFAULT_CHAT_TIMEOUT_MS = 90_000;
 const MIN_TIMEOUT_MS = 5_000;

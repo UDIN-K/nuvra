@@ -9,6 +9,19 @@ import type {
 
 export const NVIDIA_MODELS: NvidiaModel[] = [
   {
+    id: 'minimaxai/minimax-m3.1-flash',
+    name: 'MiniMax M3.1 Flash',
+    provider: 'MiniMax via NVIDIA NIM',
+    contextWindow: '1M',
+    description: 'Multimodal reasoning flash model — coding, agentic tasks, and image understanding at speed.',
+    supportsReasoning: true,
+    reasoningMode: 'toggle',
+    reasoningProtocol: 'reasoning-effort',
+    supportsVision: true,
+    capabilitySource: 'catalog',
+    speedTag: 'Fast',
+  },
+  {
     id: 'meta/llama-3.3-70b-instruct',
     name: 'Llama 3.3 70B',
     provider: 'Meta via NVIDIA NIM',
